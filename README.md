@@ -51,7 +51,7 @@ A B2B software company selling to three segments (SMB, Mid-Market and Enterprise
 
 ![Channel economics](docs/charts/channel_economics.png)
 
-- **Inbound is the most expensive way to win a customer.** Its CAC payback stretched to 27 months in 2026, as marketing spend kept growing while inbound bookings fell. Outbound pays back in 15.
+- **Inbound is the most expensive way to win a customer, and getting worse.** Its CAC payback stretched to 27 months in 2026. Annualized, Inbound acquisition cost is running about 50% above 2025 while Inbound bookings are up only about 8%. Outbound pays back in 15.
 - **Partner customers are the best customers.** They keep 112% of their revenue a year, against 92% for Inbound. Partner referral fees (15% of first-year contract value) are worth it.
 
 ### SaaS scorecard
