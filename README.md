@@ -1,8 +1,8 @@
 # SaaS FP&A in SQL: ARR, retention, unit economics and budget vs actual
 
-**A software company missed its bookings budget by 23% but beat its operating income budget by $2.9M. Why, and what should finance tell the CEO?**
+**A software company missed its bookings budget by 23% but beat its operating income budget by $2.9M. Why, where will the year land, and what should finance tell the CEO?**
 
-This project answers that the way an FP&A team at a SaaS company would. It builds the full set of SaaS metrics from raw data in SQL, then explains every budget variance by its driver: the ARR waterfall, net and gross retention, cohorts, CAC payback, LTV, rep productivity, budget vs actual and commissions. A set of close checks ties everything back to a double-entry general ledger.
+This project answers that the way an FP&A team at a SaaS company would. It builds the full set of SaaS metrics from raw data in SQL, explains every budget variance by its driver, forecasts where the year will land, and ends with recommendations: the ARR waterfall, net and gross retention, cohorts, CAC payback, LTV, rep productivity, budget vs actual, a backtested full-year forecast and commissions. A set of close checks ties everything back to a double-entry general ledger.
 
 The company, **Fieldstone Software**, is made up. Public companies don't publish their general ledger, CRM, headcount or budget, and those are exactly what FP&A works with day to day. So the data is simulated from one causal chain, and the numbers reconcile the way a real company's books do (see [How the data is built](#how-the-data-is-built)).
 
@@ -31,9 +31,37 @@ A B2B software company selling to three segments (SMB, Mid-Market and Enterprise
 
 - **Bookings missed by $3.3M (23%), and the miss has two different causes.**
   - **Capacity, $1.2M:** every 2026 sales hire started 2 to 4 months late. Measured in ramped AE-months, the late starts alone cost $1.1M of bookings. That's a recruiting problem.
-  - **Productivity, $2.0M, almost all Enterprise:** Enterprise reps reached 124% of quota in 2025 and 49% in 2026. Enterprise closes only 10 to 36 deals a year (36 in 2025, 22 so far in 2026), so a few slipped deals swing the whole segment. The budget treated a record year as the new normal.
+  - **Productivity, $2.0M, almost all Enterprise:** Enterprise reps reached 124% of quota in 2025 and 49% in 2026, against a 2022 to 2025 average of 100%. The budget wasn't the problem: it assumed 85%, below that average. Enterprise closes only 10 to 36 deals a year (22 so far in 2026), so a handful of slipped deals swings the whole segment.
 - **The budget double-counted a price increase.** The budget expected $472K of SMB expansion; actual was $199K. The budget took its expansion rate from 2025, and 2025 included the one-time January 2025 price increase. A rate that includes a one-off event shouldn't be rolled forward.
-- **Q4 will miss too unless something changes.** Open pipeline for November and December is $16.9M, four times the remaining $4.2M of budgeted bookings. At each segment's trailing win rate, it's worth about $2.6M, or 62% of budget.
+
+### FY2026 full-year outlook (10 months actual + 2 months forecast)
+
+| | Budget | Latest estimate | Variance |
+|---|---|---|---|
+| Revenue | $46.5M | $44.4M | -$2.1M (-4.6%) |
+| Gross profit | $37.9M | $36.3M | -$1.6M (-4.3%) |
+| Operating expenses | $47.2M | $41.7M | -$5.5M (-11.7%) |
+| Operating income | -$9.3M | -$5.4M | +$3.9M better |
+| New ARR booked | $18.1M | $13.3M | -$4.9M (-26.9%) |
+| Ending ARR (December) | $56.0M | $50.2M | -$5.7M (-10.3%) |
+
+How the November and December forecast is built ([`10_forecast.sql`](sql/10_forecast.sql)): bookings are open pipeline times each segment's trailing win rate; ARR rolls forward from the October close with deals already signed starting in November, and expansion and churn at each segment's trailing monthly rates; costs run at October's rate, with hosting following revenue and commissions and partner fees following bookings. **Backtested** at the October 2025 close, the same method forecast November and December 2025 revenue within 0.4% and 0.6%.
+
+**Q4 bookings will miss unless win rates jump.** Open pipeline for November and December is $16.9M, four times the $4.2M left in the budget. But closing the budget would take win rates 1.3 to 1.8 times the trailing year's:
+
+| Segment | Open pipeline | Budget (Nov and Dec) | Expected at trailing win rate | Win rate needed | Trailing win rate |
+|---|---|---|---|---|---|
+| Mid-Market | $6.1M | $1.9M | $1.1M | 32% | 18% |
+| Enterprise | $8.4M | $1.6M | $0.9M | 19% | 11% |
+| SMB | $2.5M | $0.8M | $0.6M | 31% | 24% |
+
+### Recommendations for the CEO
+
+1. **Guide the board to the latest estimate, not the budget.** Revenue lands about $2.1M short and December ARR about $5.7M short. The operating income beat is real but mostly unfilled roles, so don't present it as efficiency.
+2. **Fix recruiting before adding sales headcount.** Late starts alone cost $1.1M of bookings this year. In the FY2027 plan, cost capacity on realistic start dates (planned month plus the 2 to 4 month slip seen in 2026), and open requisitions a quarter earlier.
+3. **Run a deal-by-deal review of Enterprise pipeline.** Enterprise needs a 19% win rate in Q4 against 11% over the past year, and a typical deal is $93K to $185K of ARR (the middle half of 2025 and 2026 wins), so each slipped deal is visible in the total. A segment this lumpy should be forecast deal by deal and planned as a range, not a single number.
+4. **Move marketing dollars from Inbound toward Partner.** Inbound costs are up about 50% annualized while its bookings grew about 8%, and its CAC payback is 27 months. Partner customers pay back in 19 months and keep 112% of their revenue.
+5. **Budget recurring rates without one-time events.** The 2026 budget carried the January 2025 price increase into its expansion rate, overstating SMB expansion by $273K. Strip one-offs (price increases, unusually large churns) out of trailing rates before planning.
 
 ### Growth and retention
 
@@ -68,7 +96,7 @@ The full quarterly scorecard is [`data/marts/saas_scorecard_quarterly.csv`](data
 
 ## The SQL
 
-Each file answers one set of questions, and builds on the ones before it. DuckDB runs the whole set in a few seconds.
+Each file answers one set of questions and builds on the ones before it. DuckDB runs all eleven in a few seconds.
 
 | File | Questions it answers |
 |---|---|
@@ -82,8 +110,9 @@ Each file answers one set of questions, and builds on the ones before it. DuckDB
 | [`07_budget_vs_actual.sql`](sql/07_budget_vs_actual.sql) | Variance by account, department and function; bookings variance split into capacity, late hiring and productivity; payroll variance split into headcount and cost per head |
 | [`08_commissions.sql`](sql/08_commissions.sql) | Every rep's commission recalculated from the plan (base rate plus a quarterly accelerator) and tied to the ledger |
 | [`09_close_checks.sql`](sql/09_close_checks.sql) | Month-end tie-outs (below) |
+| [`10_forecast.sql`](sql/10_forecast.sql) | FY2026 latest estimate (10+2): pipeline-based bookings, ARR roll-forward, cost run rates, a backtest of the method, and the win rates Q4 would need |
 
-Techniques used: window functions (running ARR, lags for year-over-year and payback), self-joins for trailing-12-month retention, `GROUPING SETS`, `FILTER` aggregates, macros, and variance decompositions that add up exactly.
+Techniques used: window functions (running ARR, lags for year-over-year and payback), self-joins for trailing-12-month retention, `GROUPING SETS`, `FILTER` aggregates, scalar and table macros (the forecast is a table macro, so it can be rerun as of any close for the backtest), and variance decompositions that add up exactly.
 
 ### Close checks
 

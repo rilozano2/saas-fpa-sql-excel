@@ -1,0 +1,53 @@
+month,account_id,account_name,department,pnl_function,amount,basis
+2026-11-01 00:00:00,4000,Subscription revenue,,Revenue,4096012.7921356796,Revenue-driven
+2026-11-01 00:00:00,5000,Hosting,R&D,Cost of revenue,491677.92872461805,Revenue-driven
+2026-11-01 00:00:00,5100,Support payroll,Support,Cost of revenue,198200.0,October run rate
+2026-11-01 00:00:00,6000,Salaries and wages,Customer Success,Sales and marketing,282650.0,October run rate
+2026-11-01 00:00:00,6000,Salaries and wages,G&A,General and administrative,231708.33,October run rate
+2026-11-01 00:00:00,6000,Salaries and wages,Marketing,Sales and marketing,225491.67,October run rate
+2026-11-01 00:00:00,6000,Salaries and wages,R&D,Research and development,954375.0,October run rate
+2026-11-01 00:00:00,6000,Salaries and wages,Sales,Sales and marketing,492000.0,October run rate
+2026-11-01 00:00:00,6010,Payroll taxes and benefits,Customer Success,Sales and marketing,65009.5,October run rate
+2026-11-01 00:00:00,6010,Payroll taxes and benefits,G&A,General and administrative,53292.92,October run rate
+2026-11-01 00:00:00,6010,Payroll taxes and benefits,Marketing,Sales and marketing,51863.08,October run rate
+2026-11-01 00:00:00,6010,Payroll taxes and benefits,R&D,Research and development,219506.25,October run rate
+2026-11-01 00:00:00,6010,Payroll taxes and benefits,Sales,Sales and marketing,113160.0,October run rate
+2026-11-01 00:00:00,6010,Payroll taxes and benefits,Support,Cost of revenue,45586.0,October run rate
+2026-11-01 00:00:00,6100,Sales commissions,Sales,Sales and marketing,93675.93045604005,Bookings-driven
+2026-11-01 00:00:00,6200,Marketing programs,Marketing,Sales and marketing,546282.8,October run rate
+2026-11-01 00:00:00,6210,Partner referral fees,Sales,Sales and marketing,26600.227537076007,Bookings-driven
+2026-11-01 00:00:00,6300,Software and tools,Customer Success,Sales and marketing,9900.0,October run rate
+2026-11-01 00:00:00,6300,Software and tools,G&A,General and administrative,6300.0,October run rate
+2026-11-01 00:00:00,6300,Software and tools,Marketing,Sales and marketing,6600.0,October run rate
+2026-11-01 00:00:00,6300,Software and tools,R&D,Research and development,18900.0,October run rate
+2026-11-01 00:00:00,6300,Software and tools,Sales,Sales and marketing,15300.0,October run rate
+2026-11-01 00:00:00,6300,Software and tools,Support,Cost of revenue,8700.0,October run rate
+2026-11-01 00:00:00,6400,Rent and facilities,G&A,General and administrative,153300.0,October run rate
+2026-11-01 00:00:00,6500,Professional fees,G&A,General and administrative,35000.0,October run rate
+2026-11-01 00:00:00,6600,Travel,Sales,Sales and marketing,49500.0,October run rate
+2026-12-01 00:00:00,4000,Subscription revenue,,Revenue,4187121.439787972,Revenue-driven
+2026-12-01 00:00:00,5000,Hosting,R&D,Cost of revenue,502614.44514678075,Revenue-driven
+2026-12-01 00:00:00,5100,Support payroll,Support,Cost of revenue,198200.0,October run rate
+2026-12-01 00:00:00,6000,Salaries and wages,Customer Success,Sales and marketing,282650.0,October run rate
+2026-12-01 00:00:00,6000,Salaries and wages,G&A,General and administrative,231708.33,October run rate
+2026-12-01 00:00:00,6000,Salaries and wages,Marketing,Sales and marketing,225491.67,October run rate
+2026-12-01 00:00:00,6000,Salaries and wages,R&D,Research and development,954375.0,October run rate
+2026-12-01 00:00:00,6000,Salaries and wages,Sales,Sales and marketing,492000.0,October run rate
+2026-12-01 00:00:00,6010,Payroll taxes and benefits,Customer Success,Sales and marketing,65009.5,October run rate
+2026-12-01 00:00:00,6010,Payroll taxes and benefits,G&A,General and administrative,53292.92,October run rate
+2026-12-01 00:00:00,6010,Payroll taxes and benefits,Marketing,Sales and marketing,51863.08,October run rate
+2026-12-01 00:00:00,6010,Payroll taxes and benefits,R&D,Research and development,219506.25,October run rate
+2026-12-01 00:00:00,6010,Payroll taxes and benefits,Sales,Sales and marketing,113160.0,October run rate
+2026-12-01 00:00:00,6010,Payroll taxes and benefits,Support,Cost of revenue,45586.0,October run rate
+2026-12-01 00:00:00,6100,Sales commissions,Sales,Sales and marketing,138625.8989572358,Bookings-driven
+2026-12-01 00:00:00,6200,Marketing programs,Marketing,Sales and marketing,546282.8,October run rate
+2026-12-01 00:00:00,6210,Partner referral fees,Sales,Sales and marketing,39408.380767842486,Bookings-driven
+2026-12-01 00:00:00,6300,Software and tools,Customer Success,Sales and marketing,9900.0,October run rate
+2026-12-01 00:00:00,6300,Software and tools,G&A,General and administrative,6300.0,October run rate
+2026-12-01 00:00:00,6300,Software and tools,Marketing,Sales and marketing,6600.0,October run rate
+2026-12-01 00:00:00,6300,Software and tools,R&D,Research and development,18900.0,October run rate
+2026-12-01 00:00:00,6300,Software and tools,Sales,Sales and marketing,15300.0,October run rate
+2026-12-01 00:00:00,6300,Software and tools,Support,Cost of revenue,8700.0,October run rate
+2026-12-01 00:00:00,6400,Rent and facilities,G&A,General and administrative,153300.0,October run rate
+2026-12-01 00:00:00,6500,Professional fees,G&A,General and administrative,35000.0,October run rate
+2026-12-01 00:00:00,6600,Travel,Sales,Sales and marketing,49500.0,October run rate

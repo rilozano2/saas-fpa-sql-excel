@@ -23,6 +23,7 @@ EXPORTS = [
     "pipeline_coverage", "unit_economics_channel", "unit_economics_segment",
     "bva_account_ytd", "bva_function_monthly", "bva_income_statement_ytd", "bookings_bva_ytd", "arr_bva_ytd", "payroll_bva_ytd",
     "commission_statement", "commission_tieout_quarterly", "close_check_results",
+    "fc_arr", "fc_pnl", "fc_backtest", "fy2026_outlook", "q4_bookings_gap",
 ]
 
 
@@ -31,6 +32,7 @@ def main() -> None:
         subprocess.run([sys.executable, str(ROOT / "generate" / "generate_data.py")], check=True, cwd=ROOT)
     DB.unlink(missing_ok=True)
     con = duckdb.connect(str(DB))
+    con.execute("SET threads = 1")   # single-threaded sums add up in the same order, so outputs are byte-identical
     for f in sorted((ROOT / "sql").glob("*.sql")):
         con.execute(f.read_text())
         print(f"ran {f.name}")

@@ -106,6 +106,10 @@ Built by the SQL in `sql/`. The main ones:
 | `payroll_bva_ytd` | department | Payroll variance split into headcount (volume) and cost per head (rate) |
 | `commission_statement` | rep x quarter | Bookings, ramped quota, attainment, base commission, accelerator |
 | `close_check_results` | check | The twelve month-end tie-outs and their results |
+| `fc_arr`, `fc_pnl` | month (Nov, Dec 2026) x segment / account | The two forecast months: ARR roll-forward and P&L, with the basis of each line |
+| `fc_backtest` | month (Nov, Dec 2025) | The forecast method run at the October 2025 close vs what happened |
+| `fy2026_outlook` | line item | FY2026 latest estimate (10 actual + 2 forecast) vs budget |
+| `q4_bookings_gap` | segment | Open pipeline, budget, expected bookings and the win rate needed to hit budget |
 
 ## Definitions
 
