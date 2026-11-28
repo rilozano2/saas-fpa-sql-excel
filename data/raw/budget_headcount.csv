@@ -1,0 +1,73 @@
+period,department,headcount
+2026-01,Marketing,19
+2026-01,Customer Success,28
+2026-01,Support,23
+2026-01,R&D,61
+2026-01,G&A,19
+2026-01,Sales,41
+2026-02,Marketing,19
+2026-02,Customer Success,28
+2026-02,Support,24
+2026-02,R&D,63
+2026-02,G&A,19
+2026-02,Sales,44
+2026-03,Marketing,20
+2026-03,Customer Success,29
+2026-03,Support,25
+2026-03,R&D,64
+2026-03,G&A,20
+2026-03,Sales,46
+2026-04,Marketing,20
+2026-04,Customer Success,30
+2026-04,Support,26
+2026-04,R&D,66
+2026-04,G&A,20
+2026-04,Sales,50
+2026-05,Marketing,21
+2026-05,Customer Success,31
+2026-05,Support,26
+2026-05,R&D,67
+2026-05,G&A,21
+2026-05,Sales,51
+2026-06,Marketing,21
+2026-06,Customer Success,32
+2026-06,Support,27
+2026-06,R&D,69
+2026-06,G&A,21
+2026-06,Sales,53
+2026-07,Marketing,22
+2026-07,Customer Success,33
+2026-07,Support,28
+2026-07,R&D,71
+2026-07,G&A,22
+2026-07,Sales,53
+2026-08,Marketing,23
+2026-08,Customer Success,34
+2026-08,Support,29
+2026-08,R&D,73
+2026-08,G&A,22
+2026-08,Sales,53
+2026-09,Marketing,23
+2026-09,Customer Success,35
+2026-09,Support,30
+2026-09,R&D,75
+2026-09,G&A,23
+2026-09,Sales,53
+2026-10,Marketing,24
+2026-10,Customer Success,37
+2026-10,Support,31
+2026-10,R&D,77
+2026-10,G&A,24
+2026-10,Sales,53
+2026-11,Marketing,25
+2026-11,Customer Success,38
+2026-11,Support,32
+2026-11,R&D,80
+2026-11,G&A,24
+2026-11,Sales,53
+2026-12,Marketing,26
+2026-12,Customer Success,39
+2026-12,Support,33
+2026-12,R&D,82
+2026-12,G&A,25
+2026-12,Sales,53

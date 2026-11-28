@@ -1,0 +1,19 @@
+account_id,account_name,account_type,statement_section
+1000,Cash,Asset,Balance sheet
+1100,Accounts receivable,Asset,Balance sheet
+2000,Accounts payable,Liability,Balance sheet
+2100,Accrued commissions,Liability,Balance sheet
+2200,Deferred revenue,Liability,Balance sheet
+3000,Paid-in capital,Equity,Balance sheet
+4000,Subscription revenue,Revenue,Revenue
+5000,Hosting,Expense,Cost of revenue
+5100,Support payroll,Expense,Cost of revenue
+6000,Salaries and wages,Expense,Operating expenses
+6010,Payroll taxes and benefits,Expense,Operating expenses
+6100,Sales commissions,Expense,Operating expenses
+6200,Marketing programs,Expense,Operating expenses
+6210,Partner referral fees,Expense,Operating expenses
+6300,Software and tools,Expense,Operating expenses
+6400,Rent and facilities,Expense,Operating expenses
+6500,Professional fees,Expense,Operating expenses
+6600,Travel,Expense,Operating expenses

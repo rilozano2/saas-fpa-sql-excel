@@ -1,0 +1,13 @@
+check_name,measured,tolerance,status
+ARR waterfall bridges every month and segment,0.0,1.0,PASS
+Balance sheet balances every month,0.0,5.0,PASS
+Bookings become new MRR the following month,0.44,25.0,PASS
+Cash never goes negative (largest month-end shortfall),0.0,0.0,PASS
+Deferred revenue rolls forward to the ledger,3.29,25.0,PASS
+"Ending ARR = 12 x MRR, every month",0.0,1.0,PASS
+Every journal entry balances,0.0,0.0,PASS
+Ledger billings = invoice register,0.0,5.0,PASS
+"Ledger revenue = MRR schedule, every month",0.19,5.0,PASS
+October payroll = active employees x salary / 12,0.0,5.0,PASS
+"Recalculated commissions = ledger, every quarter",0.00666666665347293,5.0,PASS
+Trial balance nets to zero,0.0,5.0,PASS

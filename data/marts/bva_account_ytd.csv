@@ -1,0 +1,27 @@
+pnl_function,account_id,account_name,department,budget,actual,variance,variance_pct,flag
+Cost of revenue,5000,Hosting,R&D,4510374.48,4373694.31,-136680.17,-0.03030350819118682,Favorable
+Cost of revenue,5100,Support payroll,Support,1913913.67,1772041.67,-141872.00,-0.07412664543014628,Favorable
+Cost of revenue,6010,Payroll taxes and benefits,Support,440200.14,407569.58,-32630.56,-0.0741266461205578,Favorable
+Cost of revenue,6300,Software and tools,Support,80700.00,77700.00,-3000.00,-0.03717472118959108,Favorable
+General and administrative,6000,Salaries and wages,G&A,2433612.47,2137666.66,-295945.81,-0.1216076156940468,Favorable
+General and administrative,6010,Payroll taxes and benefits,G&A,559730.87,491663.34,-68067.53,-0.12160760402584192,Favorable
+General and administrative,6300,Software and tools,G&A,63300.00,57900.00,-5400.00,-0.08530805687203792,Favorable
+General and administrative,6400,Rent and facilities,G&A,1534400.00,1420300.00,-114100.00,-0.07436131386861314,Favorable
+General and administrative,6500,Professional fees,G&A,470000.00,470000.00,0.00,0.0,On budget
+Research and development,6000,Salaries and wages,R&D,10791614.44,9527450.00,-1264164.44,-0.11714321772970977,Favorable
+Research and development,6010,Payroll taxes and benefits,R&D,2482071.31,2191313.50,-290757.81,-0.11714321374594189,Favorable
+Research and development,6300,Software and tools,R&D,205800.00,188400.00,-17400.00,-0.08454810495626822,Favorable
+Revenue,4000,Subscription revenue,,37367040.54,36124493.61,-1242546.93,-0.03325248432960327,Unfavorable
+Sales and marketing,6000,Salaries and wages,Customer Success,2773707.74,2492924.98,-280782.76,-0.10123011734466299,Favorable
+Sales and marketing,6000,Salaries and wages,Marketing,2257878.54,2091083.34,-166795.20,-0.07387252991916918,Favorable
+Sales and marketing,6000,Salaries and wages,Sales,4841380.09,4357716.67,-483663.42,-0.09990197237333621,Favorable
+Sales and marketing,6010,Payroll taxes and benefits,Customer Success,637952.79,573372.77,-64580.02,-0.10123009259039371,Favorable
+Sales and marketing,6010,Payroll taxes and benefits,Marketing,519312.05,480949.16,-38362.89,-0.07387252038538293,Favorable
+Sales and marketing,6010,Payroll taxes and benefits,Sales,1113517.40,1002274.83,-111242.57,-0.09990195932277306,Favorable
+Sales and marketing,6100,Sales commissions,Sales,1222882.94,1010700.83,-212182.11,-0.17350974738432445,Favorable
+Sales and marketing,6200,Marketing programs,Marketing,5050527.93,4818952.37,-231575.56,-0.04585175316513892,Favorable
+Sales and marketing,6210,Partner referral fees,Sales,437076.59,270405.00,-166671.59,-0.3813326858800651,Favorable
+Sales and marketing,6300,Software and tools,Customer Success,95100.00,87600.00,-7500.00,-0.07886435331230283,Favorable
+Sales and marketing,6300,Software and tools,Marketing,63600.00,61200.00,-2400.00,-0.03773584905660377,Favorable
+Sales and marketing,6300,Software and tools,Sales,149100.00,135900.00,-13200.00,-0.08853118712273642,Favorable
+Sales and marketing,6600,Travel,Sales,466500.00,433500.00,-33000.00,-0.0707395498392283,Favorable

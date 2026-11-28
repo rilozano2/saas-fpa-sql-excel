@@ -1,0 +1,4 @@
+segment,commission_rate,accelerator,annual_quota
+SMB,0.1,1.5,430000
+Mid-Market,0.09,1.5,720000
+Enterprise,0.08,1.5,1100000
