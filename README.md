@@ -1,8 +1,8 @@
-# SaaS FP&A in SQL: ARR, retention, unit economics and budget vs actual
+# SaaS FP&A in SQL and Excel
 
-**A software company missed its bookings budget by 23% but beat its operating income budget by $2.9M. Why, where will the year land, and what should finance tell the CEO?**
+**A software company missed its bookings budget by 23% but beat its operating income budget by $2.9M. Why, where will the year land, what should finance tell the CEO, and what should next year's plan look like?**
 
-This project answers that the way an FP&A team at a SaaS company would. It builds the full set of SaaS metrics from raw data in SQL, explains every budget variance by its driver, forecasts where the year will land, and ends with recommendations: the ARR waterfall, net and gross retention, cohorts, CAC payback, LTV, rep productivity, budget vs actual, a backtested full-year forecast and commissions. A set of close checks ties everything back to a double-entry general ledger.
+This project answers that the way an FP&A team at a SaaS company would. It builds the full set of SaaS metrics from raw data in SQL, explains every budget variance by its driver, forecasts where the year will land, and ends with recommendations: the ARR waterfall, net and gross retention, cohorts, CAC payback, LTV, rep productivity, budget vs actual, a backtested full-year forecast and commissions. A set of close checks ties everything back to a double-entry general ledger. Then a driver-based **FY2027 operating plan in Excel** turns those lessons into next year's numbers, with Base, Downside and Upside scenarios.
 
 The company, **Fieldstone Software**, is made up. Public companies don't publish their general ledger, CRM, headcount or budget, and those are exactly what FP&A works with day to day. So the data is simulated from one causal chain, and the numbers reconcile the way a real company's books do (see [How the data is built](#how-the-data-is-built)).
 
@@ -63,6 +63,43 @@ How the November and December forecast is built ([`10_forecast.sql`](sql/10_fore
 4. **Move marketing dollars from Inbound toward Partner.** Inbound costs are up about 50% annualized while its bookings grew about 8%, and its CAC payback is 27 months. Partner customers pay back in 19 months and keep 112% of their revenue.
 5. **Budget recurring rates without one-time events.** The 2026 budget carried the January 2025 price increase into its expansion rate, overstating SMB expansion by $273K. Strip one-offs (price increases, unusually large churns) out of trailing rates before planning.
 
+### FY2027 operating plan (Excel)
+
+![FY2027 plan dashboard](docs/screenshots/excel_dashboard.png)
+
+[`excel/Fieldstone_FY2027_Plan.xlsx`](excel/Fieldstone_FY2027_Plan.xlsx) starts where the FY2026 latest estimate ends and builds the five recommendations into next year. Every number is a live formula, and 28 checks tie it back to the SQL outputs.
+
+| | FY2026 latest estimate | FY2027 plan (Base) | Change |
+|---|---|---|---|
+| New ARR booked | $13.3M | $20.7M | +56% |
+| Ending ARR (December) | $50.2M | $71.6M | +43% |
+| Revenue | $44.4M | $61.2M | +38% |
+| Operating income | -$5.4M | -$7.1M | margin -12.1% to -11.6% |
+| Headcount (December) | 219 | 309 | +90 |
+| Free cash flow (approx.) | -$2.9M | +$0.2M | +$3.1M |
+
+- **Bookings grow because the 2026 hires are now fully ramped.** The plan has 423 ramped AE-months, against 258 in the first ten months of 2026. Even the Downside, with Enterprise back at 50% of quota, books $17.3M.
+- **Capacity is planned on realistic start dates.** Each of the eight 2027 hires starts 3 months after its planned date, the delay seen in 2026, so requisitions are planned a quarter early.
+- **Enterprise is planned as a range.** Base assumes 84% of quota (the 2022 to 2026 average), Downside 50%, Upside 100%. Enterprise bookings range from $4.6M to $9.5M, and December ARR from $67.3M to $73.8M.
+- **Churn rates exclude the one-off.** Removing the Halvorsen churn cuts Enterprise's monthly churn rate from 0.80% to 0.38%. The January 2025 price increase falls outside the trailing window, so there was nothing to strip on expansion.
+- **Marketing shifts toward Partner.** Moving 15% of the Inbound programs budget to Partner moves about $1.1M of bookings to Partner. That costs about $0.16M more in referral fees and keeps an estimated $0.2M more ARR a year later (Partner customers keep 112% of revenue, Inbound 92%).
+- **The 2026 cost savings aren't banked.** Headcount returns to the company's planning ratios (R&D 63 to 96 people), so the operating loss grows to $7.1M while the margin improves slightly. Annual contracts are billed up front, so cash flow is about breakeven.
+
+![Scenario comparison](docs/screenshots/excel_scenarios.png)
+
+| | Downside | Base | Upside |
+|---|---|---|---|
+| Enterprise attainment | 50% | 84% | 100% |
+| AE hiring slip | 4 months | 3 months | 2 months |
+| Churn vs normalized rates | 1.25x | 1.00x | 0.90x |
+| Inbound programs moved to Partner | 0% | 15% | 30% |
+| New ARR booked | $17.3M | $20.7M | $22.6M |
+| Ending ARR (December) | $67.3M | $71.6M | $73.8M |
+| Operating income | -$7.3M | -$7.1M | -$7.3M |
+| Ending cash (approx.) | $57.0M | $58.6M | $59.1M |
+
+Operating income barely moves across scenarios because headcount follows ARR: when bookings fall, hiring slows with them. The scenarios differ in ARR and cash, which is where the plan's risk sits.
+
 ### Growth and retention
 
 ![ARR by segment](docs/charts/arr_by_segment.png)
@@ -71,7 +108,7 @@ How the November and December forecast is built ([`10_forecast.sql`](sql/10_fore
 
 - **Pricing, not product, moved net retention above 100%.** Net revenue retention sat around 96% through 2024 and crossed 100% after the January 2025 price increase. Gross retention never moved from about 90%. Customers didn't leave less; the ones who stayed paid more.
 - **SMB is the weak segment.** SMB keeps 76% to 84% of its revenue a year (gross), against about 90% for Mid-Market and Enterprise. Its LTV to CAC is 2.5x, below the 3x rule of thumb.
-- **One customer moves the Enterprise numbers.** Fieldstone's largest customer ($620K ARR) left at its August 2026 renewal, pulling company gross retention down to 88.5%.
+- **One customer moves the Enterprise numbers.** Fieldstone's largest customer ($865K ARR, up from $620K in 2022) left at its August 2026 renewal, pulling company gross retention down to 88.5%.
 
 ![Cohort retention](docs/charts/cohort_retention.png)
 
@@ -135,6 +172,26 @@ The build stops if any of these fail. All twelve pass:
 
 The cent-level differences are rounding on 48,000 ledger lines.
 
+## The Excel plan
+
+One workbook, one Assumptions tab, monthly columns January to December 2027 plus the full year. Blue cells are inputs, black are formulas, green are links between tabs. Nothing is pasted except the starting values, each labelled with the file it came from.
+
+| Tab | What it does |
+|---|---|
+| Dashboard | FY2027 plan vs FY2026 latest estimate, five sentences on what the plan shows (written by formulas, so they update), four charts |
+| Scenarios | The scenario switch, four levers, and a live What-If Data Table comparing all three scenarios |
+| Assumptions | Quotas, ramp, attainment, retention rates with one-offs removed, cost drivers, headcount ratios, the 2027 AE hiring plan |
+| Starting Point | Where FY2026 lands: December 2026 ARR, headcount and salaries, the AE roster, cost run rates, history used to set the assumptions |
+| Sales Capacity | Every AE's ramp month by month (`INDEX` on months since start), ramped quota, attainment and seasonality to bookings by segment |
+| ARR | Waterfall by segment: deals start the month after they close, expansion and churn at normalized rates, revenue = one month of ARR |
+| Headcount | Roles follow the company's ARR planning ratios and are filled at half the gap a month; sales support scales with AEs |
+| P&L | 28 account lines by department (headcount x loaded salary, per-head costs, hosting, programs, commissions, partner fees) and the functional P&L |
+| Commissions | Base rate on every booking plus a 1.5x accelerator above quarterly quota, with a floor from actual payouts because reps beat their own quotas even when the team misses |
+| Metrics | ARR growth, NRR, GRR, gross margin, CAC payback, magic number, Rule of 40, burn multiple, approximate cash |
+| Checks | 28 tie-outs: waterfalls bridge, the plan starts at the FY2026 forecast, the P&L sums, drivers reproduce the December 2026 run rate, scenarios recompute. All OK |
+
+[`excel/build_plan.py`](excel/build_plan.py) writes the layout, the starting values and the formulas, so the plan can be refreshed after a rebuild of the data. Excel computes every number.
+
 ## How the data is built
 
 [`generate/generate_data.py`](generate/generate_data.py) simulates the company month by month from January 2022 through October 2026, using one chain of cause and effect:
@@ -157,12 +214,15 @@ python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 .venv/bin/python build.py      # generate the data, run all SQL, run the close checks, export data/marts/
 .venv/bin/python charts.py     # redraw the charts in docs/charts/
+.venv/bin/python excel/build_plan.py excel/new_plan.xlsx   # lay out a fresh FY2027 workbook from data/marts/ (add --shell to leave Sales Capacity and Commissions blank)
 ```
+
+Open [`excel/Fieldstone_FY2027_Plan.xlsx`](excel/Fieldstone_FY2027_Plan.xlsx) in Excel to use the plan: pick a scenario on the Scenarios tab and every tab recalculates.
 
 The raw extracts are in [`data/raw/`](data/raw/) and every analysis table is in [`data/marts/`](data/marts/), so you can browse the results without running anything. Column definitions are in [`docs/data-dictionary.md`](docs/data-dictionary.md).
 
 ## Tools
 
-SQL (DuckDB), Python (pandas and NumPy for the simulation, matplotlib for the charts).
+SQL (DuckDB), Excel (driver-based plan, scenario Data Table, charts), Python (pandas and NumPy for the simulation, matplotlib for the charts, openpyxl to lay out the workbook).
 
 Companion projects: [Power BI: Forecast vs Actual](https://github.com/rilozano2/powerbi-forecast-vs-actual), driver-based forecasts and rolling reforecasts for 15 public companies; and [Market Desk](https://github.com/rilozano2/market-desk), a live market dashboard.

@@ -137,7 +137,7 @@ STORIES = {
     "slowdown_2023": "Buyers froze budgets in 2023 (MACRO 0.86), so bookings dipped and hiring slowed.",
     "price_increase_2025": "January 2025 price increase: SMB +7% and a 5% uplift at annual renewals, lifting NRR.",
     "late_ae_hires_2026": "Every 2026 AE hire started 2-4 months late, so ramped capacity and bookings missed budget.",
-    "enterprise_churn_2026": "Halvorsen Freight, the largest Enterprise customer ($620K ARR), churned at its August 2026 renewal.",
+    "enterprise_churn_2026": "Halvorsen Freight, the largest Enterprise customer ($620K ARR in 2022, $865K by 2026), churned at its August 2026 renewal.",
     "rd_freeze_2026": "R&D froze hiring from July 2026 after the bookings miss, so opex came in under budget.",
     "marketing_slip_2026": "A Q1 2026 campaign slipped: marketing programs ran at 70% of plan in Q1 and 120% in Q2.",
 }
