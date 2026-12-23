@@ -228,16 +228,55 @@ def load():
     d["ttm"] = (float(tot.nrr), float(tot.grr))
 
     bs = m("balance_sheet_monthly")
-    d["cash_oct"] = float(bs.loc[bs.month == "2026-10-01", "cash"].iloc[0])
     cf = m("cash_flow_monthly")
     d["fcf26"] = cf[(cf.month >= "2026-01-01") & (cf.month <= "2026-10-01")].free_cash_flow.sum()
     isy = m("income_statement_yearly").set_index("fiscal_year")
     d["rev25"] = float(isy.loc[2025, "revenue"])
-    d["cashhist"] = {}
-    for y in (2022, 2023, 2024, 2025):
-        ann = aw[(aw.month == f"{y}-12-01") & (aw.segment != "SMB")].ending_arr.sum()
-        d["cashhist"][y] = {"fcf": cf[cf.month.str[:4] == str(y)].free_cash_flow.sum(), "oi": float(isy.loc[y, "operating_income"]), "ann": ann}
-    d["ann_oct26"] = aw[(aw.month == "2026-10-01") & (aw.segment != "SMB")].ending_arr.sum()
+
+    # ---- three-statement starting values: October 2026 balance sheet from the general ledger
+    bsr = bs[bs.month == "2026-10-01"].iloc[0]
+    d["bs_oct"] = {k: float(bsr[k]) for k in ["cash", "accounts_receivable", "accounts_payable", "accrued_commissions",
+                                              "deferred_revenue", "paid_in_capital", "retained_earnings"]}
+    inv = r("invoices")
+    ann_inv = inv[inv.billing == "annual"].groupby("period").amount.sum()
+    d["ann_bill"] = {p: float(ann_inv.get(p, 0.0)) for p in ("2026-08", "2026-09", "2026-10")}
+    # Renewal calendar: every annual contract in service at October 2026, by the month it renews (its last full-year invoice).
+    T = pd.Period("2026-10", "M")
+    ev["t"] = pd.PeriodIndex(ev.period, freq="M")
+    inv["t"] = pd.PeriodIndex(inv.period, freq="M")
+    mrr = ev[ev.t <= T].groupby("customer_id").mrr_change.sum()
+    annc = cust[cust.billing == "annual"].set_index("customer_id")
+    act = mrr[(mrr > 1) & mrr.index.isin(annc.index)]
+    l12 = inv[inv.customer_id.isin(act.index) & (inv.t > T - 12) & (inv.t <= T)]
+    renew = l12.loc[l12.groupby("customer_id").amount.idxmax()].set_index("customer_id").t.dt.month
+    k = pd.DataFrame({"arr": act * 12, "seg": annc.segment.reindex(act.index), "renew": renew.reindex(act.index)})
+    assert k.renew.notna().all(), "every annual contract needs a renewal month"
+    d["cohorts"] = {s: [float(k[(k.seg == s) & (k.renew == mth)].arr.sum()) for mth in range(1, 13)] for s in ("Mid-Market", "Enterprise")}
+    d["n_contracts"] = len(k)
+    dr_rebuilt = (k.arr * ((k.renew - T.month - 1) % 12) / 12).sum()
+    assert abs(dr_rebuilt - d["bs_oct"]["deferred_revenue"]) < 5, f"renewal calendar does not rebuild deferred revenue: {dr_rebuilt:,.2f}"
+    d["oct_arr"] = {s: float(aw[(aw.month == "2026-10-01") & (aw.segment == s)].ending_arr.iloc[0]) for s in SEGS}
+    for s in ("Mid-Market", "Enterprise"):      # customer-level MRR rounding leaves the cohorts a few cents to $0.72 off the ledger ARR
+        raw = sum(d["cohorts"][s])
+        assert abs(raw - d["oct_arr"][s]) < 1, (s, raw)
+        d["cohorts"][s] = [v * d["oct_arr"][s] / raw for v in d["cohorts"][s]]
+    # ...and then a few cents off the ledger's deferred revenue. Move that much ARR between the cohort renewing in November
+    # (0 months prepaid at the end of October) and the one that renewed in October (11 months prepaid): ARR is unchanged, deferred revenue ties.
+    prepaid = [(mth - T.month - 1) % 12 for mth in range(1, 13)]
+    dr_cal = sum(v * r_ / 12 for s in ("Mid-Market", "Enterprise") for v, r_ in zip(d["cohorts"][s], prepaid))
+    x = (d["bs_oct"]["deferred_revenue"] - dr_cal) * 12 / 11
+    assert abs(x) < 5, x
+    d["cohorts"]["Mid-Market"][9] += x
+    d["cohorts"]["Mid-Market"][10] -= x
+    d["calibration"] = {"dr_raw": float(dr_rebuilt), "shift": float(x)}
+    # November and December 2026 forecast: ARR movements by segment, and costs by when they are paid
+    d["fc_nd"] = {s: [fc_arr[(fc_arr.month == mth) & (fc_arr.segment == s)].iloc[0][["new_arr", "expansion_arr", "churn_contraction_arr", "revenue"]].astype(float).to_dict()
+                      for mth in ("2026-11-01", "2026-12-01")] for s in SEGS}
+    timing = {4000: "Revenue", 5100: "Payroll", 6000: "Payroll", 6010: "Payroll", 6100: "Commission"}
+    d["fc_timing"] = []
+    for mth in ("2026-11-01", "2026-12-01"):
+        x = fp[fp.month == mth]
+        d["fc_timing"].append(x.groupby(x.account_id.map(lambda a_: timing.get(int(a_), "Vendor"))).amount.sum().to_dict())
     return d
 
 
@@ -247,7 +286,7 @@ def main():
     wb = Workbook()
     wb.remove(wb.active)
     tabs = ["Cover", "Dashboard", "Scenarios", "Assumptions", "Starting Point", "Sales Capacity", "ARR", "Headcount",
-            "P&L", "Commissions", "Metrics", "Checks"]
+            "P&L", "Commissions", "Billings", "Balance Sheet", "Cash Flow", "Metrics", "Checks"]
     W = {t: wb.create_sheet(t) for t in tabs}
     for ws in W.values():
         ws.sheet_view.showGridLines = False
@@ -280,7 +319,7 @@ def main():
     for i, (nm, label, vals, fmt, basis) in enumerate(levers):
         row = 7 + i
         put(ws, f"A{row}", label)
-        put(ws, f"B{row}", f"=INDEX(C{row}:E{row},Scenario)", fmt=fmt, bold=True)
+        put(ws, f"B{row}", f"=IF(ISNUMBER(Slip_Test),Slip_Test,INDEX(C{row}:E{row},Scenario))" if nm == "Hire_Slip" else f"=INDEX(C{row}:E{row},Scenario)", fmt=fmt, bold=True)
         for col, v in zip("CDE", vals):
             put(ws, f"{col}{row}", v, fmt=fmt, fill=F_KEY)
         put(ws, f"H{row}", basis, kind="note", wrap=True)
@@ -308,7 +347,7 @@ def main():
     seg_head(row); row += 1
     put(ws, f"A{row}", "Ending ARR, December 2026 (forecast)")
     for col, s in zip("BCD", SEGS):
-        put(ws, f"{col}{row}", round(D["dec_arr"][s], 2), CUR)
+        put(ws, f"{col}{row}", D["dec_arr"][s], CUR)
     put(ws, f"E{row}", f"=SUM(B{row}:D{row})", CUR, bold=True)
     put(ws, f"F{row}", "data/marts/fc_arr.csv (month 2026-12-01, ending_arr)", kind="note")
     sp["dec_arr"] = row; row += 1
@@ -509,37 +548,161 @@ def main():
         if src:
             put(ws, f"F{row}", src, kind="note")
         sp[key] = row; row += 1
-    kv("cash_oct", "Cash, October 2026", round(D["cash_oct"], 2), CUR, "data/marts/balance_sheet_monthly.csv")
     kv("fcf26a", "Free cash flow, January to October 2026", round(D["fcf26"], 2), CUR, "data/marts/cash_flow_monthly.csv")
-    kv("ann_oct", "Mid-Market + Enterprise ARR, October 2026", round(D["ann_oct26"], 2), CUR, "data/marts/arr_waterfall.csv (annual-billed segments)")
     kv("rev25", "Revenue, FY2025", round(D["rev25"], 2), CUR, "data/marts/income_statement_yearly.csv")
     kv("nrr_ttm", "Net revenue retention, TTM to October 2026", D["ttm"][0], PCT, "data/marts/retention_ttm_rates.csv (Total)")
     kv("grr_ttm", "Gross revenue retention, TTM to October 2026", D["ttm"][1], PCT, "data/marts/retention_ttm_rates.csv (Total)")
     kv("hc_dec26", "Headcount, December 2026 (October held flat)", f"=C{sp['hc_total']}", NUM, "")
     row += 1
-    put(ws, f"A{row}", "Cash conversion history", bold=True)
-    for col, h in zip("BCDE", ["Free cash flow", "Operating income", "MM + Ent ARR (Dec)", "Cash per $ of added ARR"]):
-        put(ws, f"{col}{row}", h, bold=True, align="right", wrap=True)
-    put(ws, f"F{row}", "Source", bold=True); row += 1
-    sp["cash0"] = row
-    for y in (2022, 2023, 2024, 2025):
-        h = D["cashhist"][y]
-        put(ws, f"A{row}", str(y), kind="label")
-        put(ws, f"B{row}", round(h["fcf"], 2), CUR); put(ws, f"C{row}", round(h["oi"], 2), CUR); put(ws, f"D{row}", round(h["ann"], 2), CUR)
-        if y > 2022:
-            put(ws, f"E{row}", f"=(B{row}-C{row})/(D{row}-D{row - 1})", NUM2)
+
+    # ---------------------------------------------------------------- 15. Opening balance sheet
+    section(ws, row, "15. Opening balance sheet: October 2026 actual (general ledger) rolled forward to December 2026 with the 10+2 forecast", last="O"); row += 1
+    put(ws, f"A{row}", f"Mid-Market and Enterprise contracts are billed 12 months up front, so deferred revenue = ARR x months of service prepaid / 12. "
+        f"Column B rebuilds the October ledger from {D['n_contracts']} annual contracts by renewal month; November and December apply the SQL forecast.", kind="note")
+    row += 1
+    sp["ob_head"] = row
+    for col, dt in zip("BCD", [datetime(2026, 10, 1), datetime(2026, 11, 1), datetime(2026, 12, 1)]):
+        put(ws, f"{col}{row}", dt, DATE, bold=True, kind="label", align="right")
+    put(ws, f"E{row}", "Renews (#)", bold=True, align="right"); put(ws, f"F{row}", "Source / basis", bold=True)
+    row += 1
+    H = sp["ob_head"]
+    MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    sp["ob"] = {}
+    for s in ("Mid-Market", "Enterprise"):
+        o = {}
+        put(ws, f"A{row}", s, bold=True); row += 1
+        for key, lbl, fkey in [("new", "  New ARR starting service (forecast)", "new_arr"), ("exp", "  Expansion (forecast)", "expansion_arr"),
+                               ("loss", "  Churn and contraction (forecast)", "churn_contraction_arr")]:
+            put(ws, f"A{row}", lbl)
+            for j, col in enumerate("CD"):
+                put(ws, f"{col}{row}", D["fc_nd"][s][j][fkey], CUR)
+            put(ws, f"F{row}", "data/marts/fc_arr.csv (2026-11-01 and 2026-12-01)" if key == "new" else "", kind="note")
+            o[key] = row; row += 1
+        o["rate"] = row; row += 1          # filled in below, once the cohort rows are known
+        o["c0"] = row
+        for mth in range(1, 13):
+            put(ws, f"A{row}", f"  ARR renewing in {MONTHS[mth - 1]}")
+            put(ws, f"B{row}", D["cohorts"][s][mth - 1], CUR)
+            put(ws, f"E{row}", mth, "0", kind="label")
+            row += 1
+        o["c1"] = row - 1
+        put(ws, f"F{o['c0']}", "data/raw/subscription_events.csv (MRR in service at 2026-10) and data/raw/invoices.csv (renewal month = month of the last full-year invoice)", kind="note")
+        put(ws, f"F{o['c0'] + 1}", "Each month: ARR x (1 + net expansion rate); new ARR joins the cohort of the month it starts.", kind="note")
+        if s == "Mid-Market":
+            cal = D["calibration"]
+            put(ws, f"F{o['c0'] + 2}", f"Customer MRR is stored to the cent, so the contract-level calendar rebuilds the ledger's deferred revenue to within ${abs(cal['dr_raw'] - D['bs_oct']['deferred_revenue']):.2f}. "
+                f"It is calibrated to the ledger: segment totals scaled to ledger ARR, and ${abs(cal['shift']):.2f} of ARR moved between the October and November renewals.", kind="note")
+        for r_ in range(o["c0"], o["c1"] + 1):
+            for col, prev in (("C", "B"), ("D", "C")):
+                put(ws, f"{col}{r_}", f"={prev}{r_}*(1+{col}${o['rate']})+IF($E{r_}=MONTH({col}${H}),{col}${o['new']},0)", CUR)
+        o["tot"] = row; put(ws, f"A{row}", f"  ARR, {s} (total of the renewal months)", bold=True)
+        for col in "BCD":
+            put(ws, f"{col}{row}", f"=SUM({col}{o['c0']}:{col}{o['c1']})", CUR, bold=True)
         row += 1
-    put(ws, f"F{sp['cash0']}", "cash_flow_monthly.csv, income_statement_yearly.csv, arr_waterfall.csv. Each $1 of added annual-billed ARR brings cash in ahead of revenue (billed 12 months up front).", kind="note")
-    put(ws, f"A{row}", "Average 2023 to 2025", bold=True); put(ws, f"E{row}", f"=AVERAGE(E{sp['cash0'] + 1}:E{row - 1})", NUM2, bold=True)
-    sp["cash_k"] = row; row += 2
-    put(ws, f"A{row}", "Estimated November and December 2026 free cash flow", bold=True)
-    put(ws, f"B{row}", f"=L{sp['le_oi']}+M{sp['le_oi']}+E{sp['cash_k']}*(C{sp['dec_arr']}+D{sp['dec_arr']}-B{sp['ann_oct']})", CUR, bold=True)
-    put(ws, f"F{row}", "Forecast operating income + cash conversion x growth in annual-billed ARR (October to December). An estimate: the SQL forecast does not project cash.", kind="note")
-    sp["fcf_nd"] = row; row += 1
-    put(ws, f"A{row}", "Estimated cash, December 2026", bold=True)
-    put(ws, f"B{row}", f"=B{sp['cash_oct']}+B{sp['fcf_nd']}", CUR, bold=True); sp["cash_dec"] = row; row += 1
-    put(ws, f"A{row}", "Estimated free cash flow, FY2026", bold=True)
-    put(ws, f"B{row}", f"=B{sp['fcf26a']}+B{sp['fcf_nd']}", CUR, bold=True); sp["fcf26"] = row; row += 1
+        put(ws, f"A{o['rate']}", "  Net expansion rate on beginning ARR")
+        for col, prev in (("C", "B"), ("D", "C")):
+            put(ws, f"{col}{o['rate']}", f"=({col}{o['exp']}+{col}{o['loss']})/{prev}{o['tot']}", PCT2)
+        o["dr"] = row; put(ws, f"A{row}", "  Deferred revenue (ARR x months prepaid / 12)", bold=True)
+        for col in "BCD":
+            put(ws, f"{col}{row}", f"=SUMPRODUCT({col}{o['c0']}:{col}{o['c1']},MOD($E{o['c0']}:$E{o['c1']}-MONTH({col}${H})-1,12))/12", CUR, bold=True)
+        put(ws, f"F{row}", "A contract renewing in month k is billed in k and has 11 months prepaid at the end of k, 10 a month later, and so on.", kind="note")
+        row += 1
+        for key, lbl, f in [("ren", "  Billed: renewals", lambda c, p: f"=INDEX({p}{o['c0']}:{p}{o['c1']},MONTH({c}${H}))*(1+{c}{o['rate']})"),
+                            ("newb", "  Billed: new contracts (12 months up front)", lambda c, p: f"={c}{o['new']}"),
+                            ("cot", "  Billed: expansion net of churn and contraction, co-termed", lambda c, p: f"={c}{o['rate']}*{p}{o['dr']}")]:
+            put(ws, f"A{row}", lbl)
+            for col, prev in (("C", "B"), ("D", "C")):
+                put(ws, f"{col}{row}", f(col, prev), CUR)
+            o[key] = row; row += 1
+        put(ws, f"F{o['cot']}", "Mid-term changes are billed for the months left in the term, so net expansion x beginning deferred revenue.", kind="note")
+        o["bill"] = row; put(ws, f"A{row}", "  Total billings", bold=True)
+        for col in "CD":
+            put(ws, f"{col}{row}", f"=SUM({col}{o['ren']}:{col}{o['cot']})", CUR, bold=True)
+        row += 1
+        o["rev"] = row; put(ws, f"A{row}", "  Revenue (forecast)")
+        for j, col in enumerate("CD"):
+            put(ws, f"{col}{row}", D["fc_nd"][s][j]["revenue"], CUR)
+        put(ws, f"F{row}", "data/marts/fc_arr.csv (revenue = ending ARR / 12)", kind="note"); row += 1
+        o["roll"] = row; put(ws, f"A{row}", "  Deferred revenue roll-forward: prior + billings - revenue")
+        for col, prev in (("C", "B"), ("D", "C")):
+            put(ws, f"{col}{row}", f"={prev}{o['dr']}+{col}{o['bill']}-{col}{o['rev']}", CUR)
+        put(ws, f"F{row}", "Must equal the deferred revenue line above (Checks tab).", kind="note")
+        row += 2
+        sp["ob"][s] = o
+    MM, EN = sp["ob"]["Mid-Market"], sp["ob"]["Enterprise"]
+
+    put(ws, f"A{row}", "Billings, collections and costs by when they are paid", bold=True); row += 1
+    ob = {}
+    def obrow(key, lbl, vals=None, f=None, src="", bold=False, cols="CD"):
+        nonlocal row
+        put(ws, f"A{row}", lbl, bold=bold)
+        if vals is not None:
+            for col, v in zip(cols, vals):
+                put(ws, f"{col}{row}", v if isinstance(v, str) else round(v, 2), CUR, bold=bold)
+        if f is not None:
+            for col, prev in (("C", "B"), ("D", "C")):
+                put(ws, f"{col}{row}", f(col, prev), CUR, bold=bold)
+        if src:
+            put(ws, f"F{row}", src, kind="note")
+        ob[key] = row; row += 1
+    obrow("ann_aug", "  Annual billings, August 2026 (actual)", [D["ann_bill"]["2026-08"]], cols="B", src="data/raw/invoices.csv (annual invoices)")
+    obrow("ann_sep", "  Annual billings, September 2026 (actual)", [D["ann_bill"]["2026-09"]], cols="B", src="data/raw/invoices.csv")
+    obrow("ann", "  Annual billings (Mid-Market + Enterprise)", [D["ann_bill"]["2026-10"]], cols="B", src="October: data/raw/invoices.csv; November and December: the cohorts above")
+    for col in "CD":
+        put(ws, f"{col}{ob['ann']}", f"={col}{MM['bill']}+{col}{EN['bill']}", CUR)
+    obrow("rev", "  Revenue, total (forecast P&L)", f=lambda c, p: f"={'L' if c == 'C' else 'M'}{sp['le']['Revenue']}", src="Section 6, November and December")
+    obrow("smb", "  SMB billings (monthly, by card: collected in the month)", f=lambda c, p: f"={c}{ob['rev']}-{c}{MM['rev']}-{c}{EN['rev']}",
+          src="Total revenue - Mid-Market and Enterprise revenue (SMB is billed what it uses each month)")
+    obrow("coll", "  Cash collected from customers",
+          f=lambda c, p: f"={c}{ob['smb']}+Collect_M1*{p}{ob['ann']}+Collect_M2*{'B' + str(ob['ann']) if c == 'D' else 'B' + str(ob['ann_sep'])}+Collect_M3*{'B' + str(ob['ann_sep']) if c == 'D' else 'B' + str(ob['ann_aug'])}",
+          src="SMB in the month; annual invoices 70% next month, 25% the month after, 5% the third month (Assumptions)")
+    obrow("pay", "  Payroll, taxes and benefits (paid in the month)", [t.get("Payroll", 0.0) for t in D["fc_timing"]], src="data/marts/fc_pnl.csv (accounts 5100, 6000, 6010)")
+    obrow("vend", "  Vendor costs (paid the following month)", [t.get("Vendor", 0.0) for t in D["fc_timing"]], src="data/marts/fc_pnl.csv (hosting, programs, partner fees, software, rent, fees, travel)")
+    obrow("comm", "  Commission expense (paid the following month)", [t.get("Commission", 0.0) for t in D["fc_timing"]], src="data/marts/fc_pnl.csv (account 6100)")
+    obrow("oi", "  Operating income (= net income: the ledger has no interest or taxes)", f=lambda c, p: f"={'L' if c == 'C' else 'M'}{sp['le_oi']}",
+          src="Section 6, November and December")
+    row += 1
+    put(ws, f"A{row}", "Balance sheet", bold=True); row += 1
+    bo = D["bs_oct"]
+    obrow("cash", "  Cash", [bo["cash"]], cols="B", src="October: data/marts/balance_sheet_monthly.csv (general ledger). Then prior + cash collected - payroll - vendors and commissions paid", bold=True)
+    for col, prev in (("C", "B"), ("D", "C")):
+        # vendors and commissions paid this month = last month's payables and accrued commissions (rows cash + 3 and cash + 4)
+        put(ws, f"{col}{ob['cash']}", f"={prev}{ob['cash']}+{col}{ob['coll']}-{col}{ob['pay']}-{prev}{ob['cash'] + 3}-{prev}{ob['cash'] + 4}", CUR, bold=True)
+    obrow("ar", "  Accounts receivable", [bo["accounts_receivable"]], cols="B", src="Then prior + annual billings - annual collections")
+    for col, prev in (("C", "B"), ("D", "C")):
+        put(ws, f"{col}{ob['ar']}", f"={prev}{ob['ar']}+{col}{ob['ann']}-({col}{ob['coll']}-{col}{ob['smb']})", CUR)
+    obrow("ta", "  Total assets", f=lambda c, p: f"={c}{ob['cash']}+{c}{ob['ar']}", bold=True)
+    put(ws, f"B{ob['ta']}", f"=B{ob['cash']}+B{ob['ar']}", CUR, bold=True)
+    obrow("ap", "  Accounts payable", [bo["accounts_payable"]], cols="B", src="Then the month's vendor costs (paid the following month)")
+    obrow("accr", "  Accrued commissions", [bo["accrued_commissions"]], cols="B", src="Then the month's commission expense (paid the following month)")
+    assert ob["ap"] == ob["cash"] + 3 and ob["accr"] == ob["cash"] + 4
+    for col in "CD":
+        put(ws, f"{col}{ob['ap']}", f"={col}{ob['vend']}", CUR)
+        put(ws, f"{col}{ob['accr']}", f"={col}{ob['comm']}", CUR)
+    obrow("dr", "  Deferred revenue", [bo["deferred_revenue"]], cols="B", src="October: general ledger. Then the cohorts above")
+    for col in "CD":
+        put(ws, f"{col}{ob['dr']}", f"={col}{MM['dr']}+{col}{EN['dr']}", CUR)
+    obrow("tl", "  Total liabilities", f=lambda c, p: f"=SUM({c}{ob['ap']}:{c}{ob['dr']})", bold=True)
+    put(ws, f"B{ob['tl']}", f"=SUM(B{ob['ap']}:B{ob['dr']})", CUR, bold=True)
+    obrow("pic", "  Paid-in capital", [bo["paid_in_capital"]], cols="B", f=None, src="$30M opening equity + $45M Series B (March 2024)")
+    for col, prev in (("C", "B"), ("D", "C")):
+        put(ws, f"{col}{ob['pic']}", f"={prev}{ob['pic']}", CUR)
+    obrow("re", "  Retained earnings (accumulated deficit)", [bo["retained_earnings"]], cols="B", src="Then prior + net income")
+    for col, prev in (("C", "B"), ("D", "C")):
+        put(ws, f"{col}{ob['re']}", f"={prev}{ob['re']}+{col}{ob['oi']}", CUR)
+    obrow("te", "  Total equity", f=lambda c, p: f"={c}{ob['pic']}+{c}{ob['re']}", bold=True)
+    put(ws, f"B{ob['te']}", f"=B{ob['pic']}+B{ob['re']}", CUR, bold=True)
+    obrow("chk", "  Check: assets - liabilities - equity", f=lambda c, p: f"={c}{ob['ta']}-{c}{ob['tl']}-{c}{ob['te']}")
+    put(ws, f"B{ob['chk']}", f"=B{ob['ta']}-B{ob['tl']}-B{ob['te']}", CUR)
+    row += 1
+    put(ws, f"A{row}", "Cash flow (indirect method)", bold=True); row += 1
+    obrow("cfo", "  Net income - increase in receivables + increase in payables, accrued commissions and deferred revenue",
+          f=lambda c, p: f"={c}{ob['oi']}-({c}{ob['ar']}-{p}{ob['ar']})+({c}{ob['ap']}-{p}{ob['ap']})+({c}{ob['accr']}-{p}{ob['accr']})+({c}{ob['dr']}-{p}{ob['dr']})",
+          src="Must equal the change in cash above (Checks tab)")
+    obrow("dcash", "  Change in cash (from the balance sheet)", f=lambda c, p: f"={c}{ob['cash']}-{p}{ob['cash']}")
+    obrow("arck", "  Receivables implied by the collection pattern (October check)", [f"=B{ob['ann']}+(1-Collect_M1)*B{ob['ann_sep']}+Collect_M3*B{ob['ann_aug']}"], cols="B",
+          src="Unpaid: all of October's annual invoices, 30% of September's, 5% of August's. Must equal the ledger (Checks tab)")
+    sp["obr"] = ob
 
     # ================================================================ Assumptions
     ws = W["Assumptions"]
@@ -686,7 +849,9 @@ def main():
         ("Mkt_Partner", "Programs split: Partner", 0.10, PCT, "generate_data.py MARKETING_SPLIT"),
         ("Partner_Fee", "Partner referral fee (% of first-year ACV)", 0.15, PCT, "generate_data.py PARTNER_FEE"),
         ("Accel_Mult", "Commission accelerator on bookings above quarterly quota", 1.5, MULT, "data/raw/commission_plan.csv"),
-        ("Cash_Conv", "Cash per $1 of added Mid-Market + Enterprise ARR", f"={SP}!E{sp['cash_k']}", NUM2, "2023 to 2025 average (Starting Point section 14): annual plans are billed up front"),
+        ("Collect_M1", "Annual invoices collected the month after billing", 0.70, PCT, "Collection pattern in generate_data.py (net 30). Reproduces the October 2026 receivables in the ledger to the dollar (Checks tab)"),
+        ("Collect_M2", "Annual invoices collected two months after billing", 0.25, PCT, "Same; SMB pays by card in the month billed"),
+        ("Collect_M3", "Annual invoices collected three months after billing", 0.05, PCT, "Same; the three shares add to 100%. Vendor bills and commissions are paid the month after they are incurred"),
     ]
     for nm, label, v, fmt, src in scal:
         put(ws, f"A{row}", label); put(ws, f"B{row}", v, fmt); put(ws, f"D{row}", src, kind="note")
@@ -1003,8 +1168,13 @@ def main():
     section(ws, row, "Account detail"); row += 1
     pl["d0"] = row
     rev_row = row
+    put(ws, "Q4", "Cash timing", bold=True); ws["Q4"].border = Border(bottom=THIN)
+    ws.column_dimensions["Q"].width = 13
+    put(ws, "R4", "Payroll: paid in the month. Vendor and Commission: paid the following month (balance sheet: payables, accrued commissions).", kind="note")
     for lbl, dpt, fn, f in lines:
         put(ws, f"A{row}", lbl); put(ws, f"B{row}", dpt, kind="label"); put(ws, f"C{row}", fn, kind="label")
+        code = lbl[:4]
+        put(ws, f"Q{row}", "" if code == "4000" else "Payroll" if code in ("5100", "6000", "6010") else "Commission" if code == "6100" else "Vendor", kind="label")
         if lbl.startswith("5000"):
             months_row(ws, row, lambda c, p: f"={c}{rev_row}*Hosting_Pct+Hosting_Fixed", CUR)
         else:
@@ -1035,9 +1205,197 @@ def main():
     pl["OM"] = row; put(ws, f"A{row}", "  Operating margin", kind="note")
     months_row(ws, row, lambda c, p: f"=IFERROR({c}{pl['OI']}/{c}{pl['Revenue']},0)", PCT, fy=f"=IFERROR({FY}{pl['OI']}/{FY}{pl['Revenue']},0)"); row += 1
 
+    # ================================================================ Billings, deferred revenue and collections
+    ws = W["Billings"]
+    title(ws, "Billings, deferred revenue and collections",
+          "Mid-Market and Enterprise contracts are billed 12 months up front when they start and at each renewal; SMB is billed monthly by card. "
+          "Deferred revenue = ARR x months of service prepaid / 12, tracked by the month each contract renews. Column C = December 2026 (Starting Point section 15).")
+    month_header(ws, "Renews (#)", "Dec-26")
+    ob = sp["obr"]
+    bl = {}
+    row = 6
+    section(ws, row, "A. Months of service prepaid at month end, by renewal month (billed in month k: 11 months prepaid at the end of k, 10 a month later, 0 the month before renewal)"); row += 1
+    bl["r0"] = row
+    MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    for mth in range(1, 13):
+        put(ws, f"A{row}", f"Renews in {MONTHS[mth - 1]}"); put(ws, f"B{row}", mth, "0", kind="label")
+        put(ws, f"C{row}", f"=MOD($B{row}-12-1,12)", "0")
+        months_row(ws, row, lambda c, p: f"=MOD($B{row}-MONTH({c}$4)-1,12)", "0", fy=None)
+        row += 1
+    bl["r1"] = row - 1
+    row += 1
+    for s_ in ("Mid-Market", "Enterprise"):
+        rr, o = arr[s_], sp["ob"][s_]
+        b = {}
+        section(ws, row, f"{s_}: ARR by renewal month, billings and deferred revenue"); row += 1
+        b["rate"] = row; put(ws, f"A{row}", "Net expansion rate (expansion - churn and contraction), monthly")
+        put(ws, f"C{row}", f"=ARR!$C${rr['exp']}-ARR!$C${rr['loss']}", PCT2); row += 1
+        b["c0"] = row
+        for mth in range(1, 13):
+            put(ws, f"A{row}", f"  ARR renewing in {MONTHS[mth - 1]}"); put(ws, f"B{row}", mth, "0", kind="label")
+            put(ws, f"C{row}", f"={SP}!D{o['c0'] + mth - 1}", CUR)
+            months_row(ws, row, lambda c, p: f"={p}{row}*(1+$C${b['rate']})+IF($B{row}=MONTH({c}$4),ARR!{c}{rr['new']},0)", CUR, fy="last")
+            row += 1
+        b["c1"] = row - 1
+        b["tot"] = row; put(ws, f"A{row}", f"ARR, {s_} (must equal the ARR tab)", bold=True)
+        put(ws, f"C{row}", f"=SUM(C{b['c0']}:C{b['c1']})", CUR, bold=True)
+        months_row(ws, row, lambda c, p: f"=SUM({c}{b['c0']}:{c}{b['c1']})", CUR, fy="last", bold=True); row += 1
+        b["ren"] = row; put(ws, f"A{row}", "Billed: renewals (the cohort renewing this month, 12 months)")
+        months_row(ws, row, lambda c, p: f"=INDEX({p}{b['c0']}:{p}{b['c1']},MONTH({c}$4))*(1+$C${b['rate']})", CUR); row += 1
+        b["newb"] = row; put(ws, f"A{row}", "Billed: new contracts (12 months up front)")
+        months_row(ws, row, lambda c, p: f"=ARR!{c}{rr['new']}", CUR); row += 1
+        b["cot"] = row; put(ws, f"A{row}", "Billed: expansion net of churn and contraction, co-termed")
+        months_row(ws, row, lambda c, p: f"=$C${b['rate']}*{p}{row + 3}", CUR); row += 1
+        b["bill"] = row; put(ws, f"A{row}", "Total billings", bold=True)
+        months_row(ws, row, lambda c, p: f"=SUM({c}{b['ren']}:{c}{b['cot']})", CUR, bold=True); row += 1
+        b["rev"] = row; put(ws, f"A{row}", "Revenue recognized (ARR tab)")
+        months_row(ws, row, lambda c, p: f"=ARR!{c}{rr['rev']}", CUR); row += 1
+        b["dr"] = row; put(ws, f"A{row}", "Deferred revenue, end of month (ARR x months prepaid / 12)", bold=True)
+        assert b["dr"] == b["cot"] + 3
+        put(ws, f"C{row}", f"={SP}!D{o['dr']}", CUR, bold=True)
+        months_row(ws, row, lambda c, p: f"=SUMPRODUCT({c}{b['c0']}:{c}{b['c1']},{c}${bl['r0']}:{c}${bl['r1']})/12", CUR, fy="last", bold=True); row += 1
+        put(ws, f"A{row}", "Co-terming: a mid-term upsell is billed for the months left in the contract, so net expansion x beginning deferred revenue. "
+            "Churn and contraction are planned as smooth monthly rates (as on the ARR tab), so here they are netted against expansion; in practice they land at renewal.", kind="note")
+        row += 2
+        bl[s_] = b
+    BM, BE = bl["Mid-Market"], bl["Enterprise"]
+    section(ws, row, "Totals, collections and receivables"); row += 1
+    prior_ann = [f"{SP}!B{ob['ann']}", f"{SP}!C{ob['ann']}", f"{SP}!D{ob['ann']}"]
+    bl["ann"] = row; put(ws, f"A{row}", "Annual billings (Mid-Market + Enterprise)")
+    put(ws, f"C{row}", f"={SP}!D{ob['ann']}", CUR)
+    months_row(ws, row, lambda c, p: f"={c}{BM['bill']}+{c}{BE['bill']}", CUR); row += 1
+    bl["smb"] = row; put(ws, f"A{row}", "SMB billings (monthly by card = SMB revenue)")
+    months_row(ws, row, lambda c, p: f"=ARR!{c}{arr['SMB']['rev']}", CUR); row += 1
+    bl["bill"] = row; put(ws, f"A{row}", "Total billings", bold=True)
+    months_row(ws, row, lambda c, p: f"={c}{bl['ann']}+{c}{bl['smb']}", CUR, bold=True); row += 1
+    bl["rev"] = row; put(ws, f"A{row}", "Total revenue (must equal the P&L)")
+    months_row(ws, row, lambda c, p: f"={c}{BM['rev']}+{c}{BE['rev']}+{c}{bl['smb']}", CUR); row += 1
+    bl["dr"] = row; put(ws, f"A{row}", "Deferred revenue, total", bold=True)
+    put(ws, f"C{row}", f"={SP}!D{ob['dr']}", CUR, bold=True)
+    months_row(ws, row, lambda c, p: f"={c}{BM['dr']}+{c}{BE['dr']}", CUR, fy="last", bold=True); row += 2
+    seq = prior_ann + [f"{c}{bl['ann']}" for c in MC]
+    bl["c_ann"] = row; put(ws, f"A{row}", "Collected: annual invoices (70% next month, 25% the month after, 5% the third month)")
+    for i, col in enumerate(MC):
+        j = i + 3
+        put(ws, f"{col}{row}", f"=Collect_M1*{seq[j - 1]}+Collect_M2*{seq[j - 2]}+Collect_M3*{seq[j - 3]}", CUR)
+    put(ws, f"{FY}{row}", f"=SUM({FIRST}{row}:{LAST}{row})", CUR)
+    ws[f"{FIRST}{row}"].comment = Comment("January to March reach back to the October to December 2026 annual billings on Starting Point section 15.", "Plan")
+    row += 1
+    bl["c_smb"] = row; put(ws, f"A{row}", "Collected: SMB (card, in the month)")
+    months_row(ws, row, lambda c, p: f"={c}{bl['smb']}", CUR); row += 1
+    bl["coll"] = row; put(ws, f"A{row}", "Cash collected from customers", bold=True)
+    months_row(ws, row, lambda c, p: f"={c}{bl['c_ann']}+{c}{bl['c_smb']}", CUR, bold=True); row += 1
+    bl["ar"] = row; put(ws, f"A{row}", "Accounts receivable, end of month", bold=True)
+    put(ws, f"C{row}", f"={SP}!D{ob['ar']}", CUR, bold=True)
+    months_row(ws, row, lambda c, p: f"={p}{row}+{c}{bl['ann']}-{c}{bl['c_ann']}", CUR, fy="last", bold=True); row += 1
+
+    # ================================================================ Balance Sheet
+    ws = W["Balance Sheet"]
+    title(ws, "Balance sheet", "Month-end balances. Column C = December 2026, rolled forward from the October 2026 general ledger (Starting Point section 15).")
+    month_header(ws, "", "Dec-26")
+    bsr = {}
+    row = 6
+    timing_sum = lambda c, kind: f"=SUMIF('P&L'!$Q${pl['d0']}:$Q${pl['d1']},\"{kind}\",'P&L'!{c}${pl['d0']}:{c}${pl['d1']})"
+    section(ws, row, "Assets"); row += 1
+    bsr["cash"] = row; put(ws, f"A{row}", "Cash"); put(ws, f"C{row}", f"={SP}!D{ob['cash']}", CUR)
+    months_row(ws, row, lambda c, p: f"={p}{row}+'Cash Flow'!{c}{{cf_direct}}", CUR, fy="last"); row += 1
+    bsr["ar"] = row; put(ws, f"A{row}", "Accounts receivable"); put(ws, f"C{row}", f"=Billings!C{bl['ar']}", CUR)
+    months_row(ws, row, lambda c, p: f"=Billings!{c}{bl['ar']}", CUR, fy="last"); row += 1
+    bsr["ta"] = row; put(ws, f"A{row}", "Total assets", bold=True)
+    for col in ["C"] + MC + [FY]:
+        put(ws, f"{col}{row}", f"={col}{bsr['cash']}+{col}{bsr['ar']}", CUR, bold=True)
+    row += 2
+    section(ws, row, "Liabilities"); row += 1
+    bsr["ap"] = row; put(ws, f"A{row}", "Accounts payable (this month's vendor costs)"); put(ws, f"C{row}", f"={SP}!D{ob['ap']}", CUR)
+    months_row(ws, row, lambda c, p: timing_sum(c, "Vendor"), CUR, fy="last"); row += 1
+    bsr["accr"] = row; put(ws, f"A{row}", "Accrued commissions (this month's commission expense)"); put(ws, f"C{row}", f"={SP}!D{ob['accr']}", CUR)
+    months_row(ws, row, lambda c, p: timing_sum(c, "Commission"), CUR, fy="last"); row += 1
+    bsr["dr"] = row; put(ws, f"A{row}", "Deferred revenue"); put(ws, f"C{row}", f"=Billings!C{bl['dr']}", CUR)
+    months_row(ws, row, lambda c, p: f"=Billings!{c}{bl['dr']}", CUR, fy="last"); row += 1
+    bsr["tl"] = row; put(ws, f"A{row}", "Total liabilities", bold=True)
+    for col in ["C"] + MC + [FY]:
+        put(ws, f"{col}{row}", f"=SUM({col}{bsr['ap']}:{col}{bsr['dr']})", CUR, bold=True)
+    row += 2
+    section(ws, row, "Equity"); row += 1
+    bsr["pic"] = row; put(ws, f"A{row}", "Paid-in capital"); put(ws, f"C{row}", f"={SP}!D{ob['pic']}", CUR)
+    months_row(ws, row, lambda c, p: f"={p}{row}", CUR, fy="last"); row += 1
+    bsr["re"] = row; put(ws, f"A{row}", "Retained earnings (accumulated deficit)"); put(ws, f"C{row}", f"={SP}!D{ob['re']}", CUR)
+    months_row(ws, row, lambda c, p: f"={p}{row}+'P&L'!{c}{pl['OI']}", CUR, fy="last"); row += 1
+    bsr["te"] = row; put(ws, f"A{row}", "Total equity", bold=True)
+    for col in ["C"] + MC + [FY]:
+        put(ws, f"{col}{row}", f"={col}{bsr['pic']}+{col}{bsr['re']}", CUR, bold=True)
+    row += 1
+    bsr["tle"] = row; put(ws, f"A{row}", "Total liabilities and equity", bold=True)
+    for col in ["C"] + MC + [FY]:
+        put(ws, f"{col}{row}", f"={col}{bsr['tl']}+{col}{bsr['te']}", CUR, bold=True)
+    row += 2
+    bsr["chk"] = row; put(ws, f"A{row}", "Check: total assets - total liabilities and equity (must be 0)", kind="note")
+    for col in ["C"] + MC + [FY]:
+        put(ws, f"{col}{row}", f"={col}{bsr['ta']}-{col}{bsr['tle']}", '#,##0.00;(#,##0.00);"-"')
+    row += 2
+    for t_ in ["Cash moves by cash received and paid (Cash Flow tab, direct method); the cash flow statement rebuilds the same change from the balance sheet (indirect). The Checks tab compares the two.",
+               "Not in Fieldstone's ledger, so not in the plan: prepaid expenses, fixed assets and depreciation, debt, accrued payroll. Payroll is paid in the month, equipment is expensed through software and tools, and the company is funded by equity.",
+               "Net income = operating income: the ledger has no interest income, interest expense or income taxes. Interest on the cash balance is left out on purpose (no history, and it would make the model circular)."]:
+        put(ws, f"A{row}", t_, kind="note"); row += 1
+
+    # ================================================================ Cash Flow
+    ws = W["Cash Flow"]
+    title(ws, "Cash flow statement", "Indirect method from the balance sheet, with the direct method (cash received and paid) as proof. Free cash flow = operating cash flow: the plan has no capital expenditures.")
+    month_header(ws, "", "")
+    cf = {}
+    row = 6
+    B = "'Balance Sheet'"
+    section(ws, row, "Operating activities (indirect method)"); row += 1
+    cf["ni"] = row; put(ws, f"A{row}", "Net income (= operating income)")
+    months_row(ws, row, lambda c, p: f"='P&L'!{c}{pl['OI']}", CUR); row += 1
+    for key, lbl, sign, acct in [("dar", "(Increase) decrease in accounts receivable", -1, "ar"), ("dap", "Increase (decrease) in accounts payable", 1, "ap"),
+                                 ("dacc", "Increase (decrease) in accrued commissions", 1, "accr"), ("ddr", "Increase (decrease) in deferred revenue", 1, "dr")]:
+        cf[key] = row; put(ws, f"A{row}", lbl)
+        if sign < 0:
+            months_row(ws, row, lambda c, p, a_=acct: f"={B}!{p}{bsr[a_]}-{B}!{c}{bsr[a_]}", CUR)
+        else:
+            months_row(ws, row, lambda c, p, a_=acct: f"={B}!{c}{bsr[a_]}-{B}!{p}{bsr[a_]}", CUR)
+        row += 1
+    cf["cfo"] = row; put(ws, f"A{row}", "Net cash from operating activities", bold=True)
+    months_row(ws, row, lambda c, p: f"=SUM({c}{cf['ni']}:{c}{cf['ddr']})", CUR, bold=True); row += 1
+    put(ws, f"A{row}", "Investing activities: none. Fieldstone has no fixed assets in its ledger; equipment is expensed through software and tools.", kind="note"); row += 1
+    put(ws, f"A{row}", "Financing activities: none planned. The Series B (March 2024) is the last equity raise.", kind="note"); row += 1
+    cf["net"] = row; put(ws, f"A{row}", "Net change in cash", bold=True)
+    months_row(ws, row, lambda c, p: f"={c}{cf['cfo']}", CUR, bold=True); row += 1
+    cf["beg"] = row; put(ws, f"A{row}", "Cash, beginning of month")
+    months_row(ws, row, lambda c, p: f"={B}!{p}{bsr['cash']}" if c == FIRST else f"={p}{row + 1}", CUR, fy="first"); row += 1
+    cf["end"] = row; put(ws, f"A{row}", "Cash, end of month", bold=True)
+    months_row(ws, row, lambda c, p: f"={c}{cf['beg']}+{c}{cf['net']}", CUR, fy="last", bold=True); row += 1
+    cf["fcf"] = row; put(ws, f"A{row}", "Free cash flow (operating cash flow; no capital expenditures)", bold=True)
+    months_row(ws, row, lambda c, p: f"={c}{cf['cfo']}", CUR, bold=True); row += 2
+    section(ws, row, "Proof: cash received and paid (direct method)"); row += 1
+    cf["coll"] = row; put(ws, f"A{row}", "Cash collected from customers")
+    months_row(ws, row, lambda c, p: f"=Billings!{c}{bl['coll']}", CUR); row += 1
+    cf["pay"] = row; put(ws, f"A{row}", "Payroll, taxes and benefits paid (in the month)")
+    months_row(ws, row, lambda c, p: "=-" + timing_sum(c, "Payroll")[1:], CUR); row += 1
+    cf["vend"] = row; put(ws, f"A{row}", "Vendors paid (last month's payables)")
+    months_row(ws, row, lambda c, p: f"=-{B}!{p}{bsr['ap']}", CUR); row += 1
+    cf["comm"] = row; put(ws, f"A{row}", "Commissions paid (last month's accrual)")
+    months_row(ws, row, lambda c, p: f"=-{B}!{p}{bsr['accr']}", CUR); row += 1
+    cf["direct"] = row; put(ws, f"A{row}", "Net cash received (moves the balance sheet cash line)", bold=True)
+    months_row(ws, row, lambda c, p: f"=SUM({c}{cf['coll']}:{c}{cf['comm']})", CUR, bold=True); row += 2
+    section(ws, row, "Why cash beats operating income"); row += 1
+    cf["w_oi"] = row; put(ws, f"A{row}", "Operating income")
+    months_row(ws, row, lambda c, p: f"={c}{cf['ni']}", CUR); row += 1
+    cf["w_dr"] = row; put(ws, f"A{row}", "Plus: cash billed ahead of revenue (increase in deferred revenue)")
+    months_row(ws, row, lambda c, p: f"={c}{cf['ddr']}", CUR); row += 1
+    cf["w_oth"] = row; put(ws, f"A{row}", "Plus: other working capital (receivables, payables, commissions)")
+    months_row(ws, row, lambda c, p: f"={c}{cf['dar']}+{c}{cf['dap']}+{c}{cf['dacc']}", CUR); row += 1
+    cf["w_fcf"] = row; put(ws, f"A{row}", "Equals: free cash flow", bold=True)
+    months_row(ws, row, lambda c, p: f"=SUM({c}{cf['w_oi']}:{c}{cf['w_oth']})", CUR, bold=True); row += 1
+    # the balance sheet cash line was written before this tab's rows existed
+    for col in MC:
+        c_ = W["Balance Sheet"][f"{col}{bsr['cash']}"]
+        c_.value = c_.value.replace("{cf_direct}", str(cf["direct"]))
+
     # ================================================================ Metrics
     ws = W["Metrics"]
-    title(ws, "SaaS metrics and cash", "Monthly view, then FY2027 plan vs FY2026 latest estimate. Cash is an approximation: operating income plus cash collected ahead of revenue on annual plans.")
+    title(ws, "SaaS metrics and cash", "Monthly view, then FY2027 plan vs FY2026 latest estimate. Cash comes from the balance sheet and cash flow statement.")
     month_header(ws, "", "Dec-26")
     mt = {}
     row = 6
@@ -1051,13 +1409,12 @@ def main():
     months_row(ws, row, lambda c, p: f"='P&L'!{c}{pl['GM']}", PCT, fy=f"='P&L'!{FY}{pl['GM']}"); row += 1
     mt["oi"] = row; put(ws, f"A{row}", "Operating income")
     months_row(ws, row, lambda c, p: f"='P&L'!{c}{pl['OI']}", CUR); row += 1
-    mt["dann"] = row; put(ws, f"A{row}", "Change in annual-billed ARR"); put(ws, f"C{row}", f"={SP}!C{sp['dec_arr']}+{SP}!D{sp['dec_arr']}", CUR)
-    ws[f"C{row}"].comment = Comment("December 2026 Mid-Market + Enterprise ARR (the base for January's change).", "Plan")
-    months_row(ws, row, lambda c, p: f"=ARR!{c}{arr['ann']}-{p}{row}" if c == FIRST else f"=ARR!{c}{arr['ann']}-ARR!{p}{arr['ann']}", CUR); row += 1
-    mt["fcf"] = row; put(ws, f"A{row}", "Free cash flow (approx.)", bold=True)
-    months_row(ws, row, lambda c, p: f"={c}{mt['oi']}+{c}{mt['dann']}*Cash_Conv", CUR, bold=True); row += 1
-    mt["cash"] = row; put(ws, f"A{row}", "Ending cash (approx.)", bold=True); put(ws, f"C{row}", f"={SP}!B{sp['cash_dec']}", CUR)
-    months_row(ws, row, lambda c, p: f"={p}{row}+{c}{mt['fcf']}", CUR, fy="last", bold=True); row += 1
+    mt["fcf"] = row; put(ws, f"A{row}", "Free cash flow", bold=True)
+    months_row(ws, row, lambda c, p: f"='Cash Flow'!{c}{cf['fcf']}", CUR, bold=True); row += 1
+    mt["cash"] = row; put(ws, f"A{row}", "Ending cash", bold=True); put(ws, f"C{row}", f"={SP}!D{ob['cash']}", CUR)
+    months_row(ws, row, lambda c, p: f"='Balance Sheet'!{c}{bsr['cash']}", CUR, fy="last", bold=True); row += 1
+    mt["dr"] = row; put(ws, f"A{row}", "Deferred revenue"); put(ws, f"C{row}", f"={SP}!D{ob['dr']}", CUR)
+    months_row(ws, row, lambda c, p: f"='Balance Sheet'!{c}{bsr['dr']}", CUR, fy="last"); row += 1
     mt["hc"] = row; put(ws, f"A{row}", "Ending headcount"); put(ws, f"C{row}", f"={SP}!B{sp['hc_dec26']}", NUM)
     months_row(ws, row, lambda c, p: f"=Headcount!{c}{hc['total']}", NUM, fy="last"); row += 1
     mt["ape"] = row; put(ws, f"A{row}", "ARR per employee")
@@ -1087,8 +1444,9 @@ def main():
         ("opex", "Operating expenses", f"={LE('Sales and marketing')}+{LE('Research and development')}+{LE('General and administrative')}", f"='P&L'!{FY}{pl['OPEX']}", CUR, "diff", ""),
         ("oi", "Operating income", f"={SP}!N{sp['le_oi']}", f"='P&L'!{FY}{pl['OI']}", CUR, "diff", ""),
         ("om", "Operating margin", f"={SP}!N{sp['le_oi']}/{LE('Revenue')}", f"='P&L'!{FY}{pl['OM']}", PCT, "pts", ""),
-        ("fcf", "Free cash flow (approx.)", f"={SP}!B{sp['fcf26']}", f"={FY}{mt['fcf']}", CUR, "diff", "2026: actual Jan to Oct + estimate. 2027: operating income + cash conversion x change in annual-billed ARR"),
-        ("cash", "Ending cash (approx.)", f"={SP}!B{sp['cash_dec']}", f"={LAST}{mt['cash']}", CUR, "diff", ""),
+        ("fcf", "Free cash flow", f"={SP}!B{sp['fcf26a']}+{SP}!C{ob['dcash']}+{SP}!D{ob['dcash']}", f"={FY}{mt['fcf']}", CUR, "diff", "2026: actual January to October (ledger) + November and December roll-forward. 2027: cash flow statement"),
+        ("cash", "Ending cash (December)", f"={SP}!D{ob['cash']}", f"={LAST}{mt['cash']}", CUR, "diff", "Balance sheet"),
+        ("dr", "Deferred revenue (December)", f"={SP}!D{ob['dr']}", f"={LAST}{mt['dr']}", CUR, "diff", "Cash billed for service not yet delivered"),
         ("hc", "Ending headcount", f"={SP}!B{sp['hc_dec26']}", f"={LAST}{mt['hc']}", NUM, "diff", ""),
         ("nrr", "Net revenue retention", f"={SP}!B{sp['nrr_ttm']}",
          f"=SUMPRODUCT({SP}!B{sp['dec_arr']}:D{sp['dec_arr']},(1+Assumptions!B{a['exp']}:D{a['exp']}-Assumptions!B{a['loss']}:D{a['loss']})^12)/{SP}!E{sp['dec_arr']}",
@@ -1139,8 +1497,9 @@ def main():
         ("Revenue", f"=Metrics!C{K['rev']}", CUR),
         ("Operating income", f"=Metrics!C{K['oi']}", CUR),
         ("Operating margin", f"=Metrics!C{K['om']}", PCT),
-        ("Free cash flow (approx.)", f"=Metrics!C{K['fcf']}", CUR),
-        ("Ending cash (approx.)", f"=Metrics!C{K['cash']}", CUR),
+        ("Free cash flow", f"=Metrics!C{K['fcf']}", CUR),
+        ("Ending cash (December 2027)", f"=Metrics!C{K['cash']}", CUR),
+        ("Deferred revenue (December 2027)", f"=Metrics!C{K['dr']}", CUR),
         ("Ramped AE-months", f"={SC}!{FY}{sc['ramped_tot']}", NUM1),
         ("Commission expense", f"=Commissions!{FY}{cm['all_tot']}", CUR),
         ("Partner share of bookings", f"=ARR!{FY}{arr['prt_share']}", PCT),
@@ -1164,6 +1523,40 @@ def main():
     ws.merge_cells(f"A{row + 1}:H{row + 1}")
     ws.row_dimensions[row + 1].height = 30
     SCN_ROWS = (dt_top, scn)
+    row += 4
+    section(ws, row, "Cost of hiring delay: the FY2027 AE hires starting on time, or 1, 2 or 3 months late (a live What-If Data Table, column input cell B" + str(row + 1) + ")", last="H"); row += 1
+    put(ws, f"A{row}", "Hiring delay override (leave blank: the data table fills it in)", kind="note"); put(ws, f"B{row}", None, "0")
+    name(wb, "Slip_Test", f"Scenarios!$B${row}"); row += 1
+    delay_outs = [("New ARR booked", f"=Metrics!C{K['book']}", CUR), ("Ending ARR (Dec 2027)", f"=Metrics!C{K['arr']}", CUR),
+                  ("Revenue", f"=Metrics!C{K['rev']}", CUR), ("Operating income", f"=Metrics!C{K['oi']}", CUR),
+                  ("Free cash flow", f"=Metrics!C{K['fcf']}", CUR), ("Ramped AE-months", f"={SC}!{FY}{sc['ramped_tot']}", NUM1)]
+    put(ws, f"A{row}", "FY2027, active scenario", bold=True); put(ws, f"B{row}", "Months late", bold=True, align="right")
+    for j, (lbl, f, fmt) in enumerate(delay_outs):
+        put(ws, f"{'CDEFGH'[j]}{row}", lbl, bold=True, align="right", wrap=True)
+    ws.row_dimensions[row].height = 27
+    row += 1
+    dl_top = row
+    put(ws, f"A{row}", "Live model (data table formula row)", kind="note")
+    for j, (lbl, f, fmt) in enumerate(delay_outs):
+        put(ws, f"{'CDEFGH'[j]}{row}", f, fmt)
+    row += 1
+    for k_, lbl in enumerate(["On time", "30 days late", "60 days late", "90 days late"]):
+        put(ws, f"A{row}", lbl); put(ws, f"B{row}", k_, "0")
+        for j, (_, _, fmt) in enumerate(delay_outs):
+            ws[f"{'CDEFGH'[j]}{row}"].number_format = fmt
+            ws[f"{'CDEFGH'[j]}{row}"].font = Font(name=ARIAL, size=10)
+        row += 1
+    ws[f"C{dl_top + 1}"] = DataTableFormula(ref=f"C{dl_top + 1}:H{row - 1}", dt2D=False, dtr=False, r1=f"B{dl_top - 2}")
+    n_hires = f"COUNTA(Assumptions!B{a['plan0']}:B{a['plan1']})"
+    put(ws, f"A{row}", "Each month of delay, per hire", bold=True)
+    for j, (_, _, fmt) in enumerate(delay_outs):
+        col = "CDEFGH"[j]
+        put(ws, f"{col}{row}", f"=({col}{row - 1}-{col}{row - 4})/3/{n_hires}", fmt, bold=True)
+    row += 1
+    put(ws, f"A{row}", "All 8 FY2027 AE hires shift together. One month of delay saves a month of salary, benefits and per-head costs, but loses a month of ramp, so that hire books less all year. "
+        "Bookings, ARR and revenue are the same dollars at different stages: read them side by side, never add them. Operating income uses revenue; free cash flow uses cash collected.", kind="note", wrap=True)
+    ws.merge_cells(f"A{row}:H{row}")
+    ws.row_dimensions[row].height = 42
 
     # ================================================================ Dashboard
     ws = W["Dashboard"]
@@ -1175,14 +1568,14 @@ def main():
         put(ws, f"{col}{row}", h, bold=True, align="right" if col != "A" else None, color="FFFFFF", fill=F_HEAD)
     row += 1
     dash = {}
-    for k in ["arr", "arrg", "book", "nnarr", "rev", "revg", "gm", "oi", "om", "fcf", "cash", "hc", "nrr", "grr", "cac", "magic", "r40", "burn"]:
+    for k in ["arr", "arrg", "book", "nnarr", "rev", "revg", "gm", "oi", "om", "fcf", "cash", "dr", "hc", "nrr", "grr", "cac", "magic", "r40", "burn"]:
         lbl = next(x[1] for x in kpis if x[0] == k)
         fmt = next(x[4] for x in kpis if x[0] == k)
         put(ws, f"A{row}", lbl)
         for col in "BCD":
             put(ws, f"{col}{row}", f"=Metrics!{col}{K[k]}", fmt, bold=col == "C")
         dash[k] = row; row += 1
-    put(ws, f"A{row}", "NRR and GRR: FY2026 is actual (12 months to October); FY2027 is implied by the plan's rates. Cash is approximate.", kind="note", wrap=True)
+    put(ws, f"A{row}", "NRR and GRR: FY2026 is actual (12 months to October); FY2027 is implied by the plan's rates. Cash and deferred revenue come from the balance sheet.", kind="note", wrap=True)
     ws.merge_cells(f"A{row}:D{row}")
     ws.row_dimensions[row].height = 27
     row += 2
@@ -1194,6 +1587,7 @@ def main():
         f'="Enterprise is the swing factor: Enterprise bookings range from $"&TEXT(Scenarios!D{scn["Enterprise bookings"]}/1000000,"0.0")&"M (downside) to $"&TEXT(Scenarios!E{scn["Enterprise bookings"]}/1000000,"0.0")&"M (upside), so December ARR ranges $"&TEXT(Scenarios!D{scn["Ending ARR (December 2027)"]}/1000000,"0.0")&"M to $"&TEXT(Scenarios!E{scn["Ending ARR (December 2027)"]}/1000000,"0.0")&"M."',
         f'="Capacity is planned on realistic start dates: AEs start "&Hire_Slip&" months after the planned date, giving "&TEXT(\'Sales Capacity\'!{FY}{sc["ramped_tot"]},"0")&" ramped AE-months."',
         f'="Churn is planned without the one-time Halvorsen loss; moving "&TEXT(Partner_Shift,"0%")&" of Inbound programs to Partner lifts the Partner share of bookings to "&TEXT(ARR!{FY}{arr["prt_share"]},"0%")&"."',
+        f'="Cash beats operating income: annual contracts are billed 12 months up front, so deferred revenue grows $"&TEXT(\'Cash Flow\'!{FY}{cf["ddr"]}/1000000,"0.0")&"M and free cash flow is "&IF({m_("fcf")}<0,"-$","$")&TEXT(ABS({m_("fcf")})/1000000,"0.0")&"M against an operating loss of $"&TEXT(ABS({m_("oi")})/1000000,"0.0")&"M."',
     ]
     for b in bullets:
         put(ws, f"A{row}", b, kind="calc", wrap=True)
@@ -1234,8 +1628,12 @@ def main():
         put(ws, f"M{37 + i}", nm_)
         put(ws, f"N{37 + i}", f"=Scenarios!{col}{scn['Ending ARR (December 2027)']}/1000000", NUM1)
         put(ws, f"O{37 + i}", f"=Scenarios!{col}{scn['Operating income']}/1000000", NUM1)
+    put(ws, "M42", "Free cash flow by month ($M)", bold=True); put(ws, "N42", "Free cash flow", bold=True)
+    for i, col in enumerate(MC):
+        put(ws, f"M{43 + i}", f"='Cash Flow'!{col}4", DATE)
+        put(ws, f"N{43 + i}", f"='Cash Flow'!{col}{cf['fcf']}/1000000", NUM1)
     widths(ws, {"L": 3, "M": 22, "N": 12, "O": 14, "P": 12})
-    ws.print_area = f"A1:K{dash['bul_end'] + 22}"
+    ws.print_area = f"A1:K{dash['bul_end'] + 38}"
 
     def chart(kind, ttl, data_ref, cats_ref, anchor, stacked=False, ytitle="$M", horiz=False):
         ch = BarChart()
@@ -1271,6 +1669,8 @@ def main():
           Reference(ws, min_col=13, min_row=6, max_row=11), f"A{dash['bul_end'] + 1}")
     chart("cat", "Scenarios: ending ARR and operating income ($M)", Reference(ws, min_col=14, max_col=15, min_row=36, max_row=39),
           Reference(ws, min_col=13, min_row=37, max_row=39), f"F{dash['bul_end'] + 1}")
+    chart("date", "Free cash flow by month, 2027 ($M): October renewals are billed up front", Reference(ws, min_col=14, max_col=14, min_row=42, max_row=54),
+          Reference(ws, min_col=13, min_row=43, max_row=54), f"A{dash['bul_end'] + 17}")
 
     # ================================================================ Checks
     ws = W["Checks"]
@@ -1289,7 +1689,40 @@ def main():
     sheets_err = "+".join(err(s_, r_) for s_, r_ in [
         ("'Sales Capacity'", f"A1:{FY}{sc['book_tot']}"), ("ARR", f"A1:{FY}{arr['kept']}"), ("Headcount", f"A1:{FY}{max(hc['pay'].values())}"),
         ("'P&L'", f"A1:{FY}{pl['OM']}"), ("Commissions", f"A1:{FY}{max(cm['q']['Enterprise'].values())}"), ("Metrics", f"A1:E{max(K.values())}"),
-        ("Scenarios", f"A1:G{max(scn.values())}"), ("Dashboard", "A1:P40"), ("Assumptions", "A1:Q120"), ("'Starting Point'", "A1:O200")])
+        ("Scenarios", f"A1:G{max(scn.values())}"), ("Dashboard", "A1:P60"), ("Assumptions", "A1:Q120"), ("'Starting Point'", "A1:O320"),
+        ("Billings", f"A1:{FY}{bl['ar']}"), ("'Balance Sheet'", f"A1:{FY}{bsr['chk']}"), ("'Cash Flow'", f"A1:{FY}{cf['w_fcf']}")])
+    ob = sp["obr"]
+    sa = lambda expr: f"SUMPRODUCT(ABS({expr}))"
+    span = lambda sh, r_: f"{sh}!{FIRST}{r_}:{LAST}{r_}"
+    span_p = lambda sh, r_: f"{sh}!C{r_}:{MC[-2]}{r_}"      # the prior month for each of D..O
+    BSH, CFS, PLS = "'Balance Sheet'", "'Cash Flow'", "'P&L'"
+    oct_tie = (f"=ABS({SP}!B{ob['dr']}-({SP}!B{sp['ob']['Mid-Market']['dr']}+{SP}!B{sp['ob']['Enterprise']['dr']}))"
+               f"+ABS({SP}!B{ob['ar']}-{SP}!B{ob['arck']})"
+               + "".join(f"+ABS({SP}!B{sp['ob'][s_]['tot']}-{round(D['oct_arr'][s_], 2)})" for s_ in ("Mid-Market", "Enterprise")))
+    open_tie = (f"=SUMPRODUCT(ABS({SP}!B{ob['chk']}:D{ob['chk']}))+SUMPRODUCT(ABS({SP}!C{ob['cfo']}:D{ob['cfo']}-{SP}!C{ob['dcash']}:D{ob['dcash']}))"
+                + "".join(f"+SUMPRODUCT(ABS({SP}!C{sp['ob'][s_]['roll']}:D{sp['ob'][s_]['roll']}-{SP}!C{sp['ob'][s_]['dr']}:D{sp['ob'][s_]['dr']}))" for s_ in ("Mid-Market", "Enterprise"))
+                + f"+SUMPRODUCT(ABS({SP}!C{ob['rev']}:D{ob['rev']}-{SP}!C{ob['pay']}:D{ob['pay']}-{SP}!C{ob['vend']}:D{ob['vend']}-{SP}!C{ob['comm']}:D{ob['comm']}-{SP}!C{ob['oi']}:D{ob['oi']}))")
+    dec_tie = "=" + "+".join(f"ABS({SP}!D{sp['ob'][s_]['tot']}-{SP}!{c_}{sp['dec_arr']})" for s_, c_ in (("Mid-Market", "C"), ("Enterprise", "D")))
+    coh_tie = "=" + "+".join(sa(f"{span('Billings', bl[s_]['tot'])}-{span('ARR', arr[s_]['end'])}") for s_ in ("Mid-Market", "Enterprise"))
+    dr_roll = "=" + "+".join(sa(f"Billings!C{bl[s_]['dr']}:{MC[-2]}{bl[s_]['dr']}+{span('Billings', bl[s_]['bill'])}-{span('Billings', bl[s_]['rev'])}-{span('Billings', bl[s_]['dr'])}") for s_ in ("Mid-Market", "Enterprise"))
+    exp_lines = f"SUM('P&L'!{FY}{pl['d0']}:{FY}{pl['d1']})-'P&L'!{FY}{pl['rev']}"
+    timed = "+".join(f"SUMIF('P&L'!$Q${pl['d0']}:$Q${pl['d1']},\"{k_}\",'P&L'!{FY}${pl['d0']}:{FY}${pl['d1']})" for k_ in ("Payroll", "Vendor", "Commission"))
+    new_checks = [
+        (f"October 2026 rebuild = general ledger: deferred revenue from {D['n_contracts']} contracts by renewal month, receivables from the collection pattern, ARR by segment", oct_tie, 5,
+         "The balance sheet logic reproduces the actual books before it projects anything"),
+        ("Opening balance sheet (October to December 2026): balances, cash ties, deferred revenue rolls, revenue and costs tie to the forecast", open_tie, 0.05,
+         "The plan opens on a balance sheet built from the ledger and the 10+2 forecast, not an estimate"),
+        ("December 2026 renewal cohorts = December 2026 forecast ARR (Mid-Market and Enterprise)", dec_tie, 1, ""),
+        ("Renewal cohorts add up to the ARR tab, every month", coh_tie, 0.01, "Billings and deferred revenue use exactly the ARR the P&L uses"),
+        ("Deferred revenue rolls forward: prior + billings - revenue = prepaid-months balance, every month", dr_roll, 0.01, "Billings, revenue recognition and deferred revenue agree"),
+        ("Billings tab revenue = P&L revenue", f"=Billings!{FY}{bl['rev']}-'P&L'!{FY}{pl['Revenue']}", 0.01, ""),
+        ("Every P&L expense line has a cash timing (payroll, vendor or commission)", f"={exp_lines}-({timed})", 0.01, "Nothing is left out of payables, accruals or payroll cash"),
+        ("Balance sheet balances (assets = liabilities + equity), every month", "=" + sa(f"{BSH}!C{bsr['chk']}:{LAST}{bsr['chk']}"), 0.01, ""),
+        ("Cash flow statement ending cash (indirect) = balance sheet cash (direct), every month", "=" + sa(f"{span(CFS, cf['end'])}-{span(BSH, bsr['cash'])}"), 0.01,
+         "Rebuilding the change in cash from the balance sheet gives the same cash as receipts minus payments"),
+        ("Beginning cash + net change in cash = ending cash, every month", "=" + sa(f"{span(CFS, cf['beg'])}+{span(CFS, cf['net'])}-{span(CFS, cf['end'])}"), 0.01, ""),
+        ("Retained earnings: change = net income, every month", "=" + sa(f"{span(BSH, bsr['re'])}-{BSH}!C{bsr['re']}:{MC[-2]}{bsr['re']}-{span(PLS, pl['OI'])}"), 0.01, "No distributions; the loss runs through equity"),
+    ]
     dt_ = SCN_ROWS[0]
     checks = [
         ("Sales Capacity tab is built (bookings flow out of it)", f"=IF({SC}!{FY}{sc['book_tot']}>0,0,1)", 0, "Your tab: total FY2027 bookings are above zero"),
@@ -1320,7 +1753,7 @@ def main():
         ("Drivers reproduce December 2026 software, rent and travel",
          f"=({SP}!C{sp['hc_total']}*(Software_Per_Head+Rent_Per_Head)+COUNTA({SP}!A{sp['roster0']}:A{sp['roster1']})*Travel_Per_AE)-SUMPRODUCT(({SP}!A{sp['fc0']}:A{sp['fc1']}=6300)+({SP}!A{sp['fc0']}:A{sp['fc1']}=6400)+({SP}!A{sp['fc0']}:A{sp['fc1']}=6600),{SP}!E{sp['fc0']}:E{sp['fc1']})",
          1, "The per-head cost drivers match the actual run rate"),
-        ("Cash: ending cash = December 2026 cash + FY2027 free cash flow", f"=Metrics!{FY}{mt['cash']}-(Metrics!C{mt['cash']}+Metrics!{FY}{mt['fcf']})", 0.01, ""),
+        *new_checks,
         ("Scenario table: active column = live model", f"=SUMPRODUCT(ABS(Scenarios!B{dt_ + 1}:B{max(scn.values())}-INDEX(Scenarios!C{dt_ + 1}:E{max(scn.values())},0,Scenario)))", 0.5,
          "Switching scenarios recomputes the whole model"),
         ("Scenario ordering: Downside < Base < Upside ending ARR", f"=IF(AND(Scenarios!D{scn['Ending ARR (December 2027)']}<Scenarios!C{scn['Ending ARR (December 2027)']},Scenarios!C{scn['Ending ARR (December 2027)']}<Scenarios!E{scn['Ending ARR (December 2027)']}),0,1)", 0, "The levers move the plan in the expected direction"),
@@ -1369,6 +1802,9 @@ def main():
                   ("Headcount", "Headcount by role from planning ratios, and salaries"),
                   ("P&L", "Account detail by department and the functional P&L"),
                   ("Commissions", "Base commission plus quarterly accelerator, by segment and quarter" + ("  [YOUR TAB]" if SHELL else "")),
+                  ("Billings", "Annual contracts by renewal month: billings, deferred revenue, collections and receivables"),
+                  ("Balance Sheet", "Monthly balance sheet, opening from the October 2026 ledger rolled to December"),
+                  ("Cash Flow", "Cash flow statement (indirect), proved by cash received and paid (direct), and why cash beats operating income"),
                   ("Metrics", "ARR growth, NRR, GRR, gross margin, CAC payback, magic number, Rule of 40, burn multiple, cash"),
                   ("Checks", "Tie-outs that prove the model is internally consistent and starts from the FY2026 numbers")]:
         put(ws, f"B{r_}", t, bold=True); put(ws, f"C{r_}", d_); r_ += 1
@@ -1395,6 +1831,8 @@ def main():
         ws.page_setup.fitToHeight = 0
     W["Dashboard"].page_setup.fitToHeight = 1      # the dashboard prints on one page
     wb.active = 1
+    from openpyxl.workbook.properties import CalcProperties
+    wb.calculation = CalcProperties(fullCalcOnLoad=True)     # openpyxl stores no values: Excel computes everything on open
     OUT.parent.mkdir(parents=True, exist_ok=True)
     wb.save(OUT)
     print(f"wrote {OUT} ({'shell' if SHELL else 'full'})")

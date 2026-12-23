@@ -2,7 +2,7 @@
 
 **A software company missed its bookings budget by 23% but beat its operating income budget by $2.9M. Why, where will the year land, what should finance tell the CEO, and what should next year's plan look like?**
 
-This project answers that the way an FP&A team at a SaaS company would. It builds the full set of SaaS metrics from raw data in SQL, explains every budget variance by its driver, forecasts where the year will land, and ends with recommendations: the ARR waterfall, net and gross retention, cohorts, CAC payback, LTV, rep productivity, budget vs actual, a backtested full-year forecast and commissions. A set of close checks ties everything back to a double-entry general ledger. Then a driver-based **FY2027 operating plan in Excel** turns those lessons into next year's numbers, with Base, Downside and Upside scenarios.
+This project answers that the way an FP&A team at a SaaS company would. It builds the full set of SaaS metrics from raw data in SQL, explains every budget variance by its driver, forecasts where the year will land, and ends with recommendations: the ARR waterfall, net and gross retention, cohorts, CAC payback, LTV, rep productivity, budget vs actual, a backtested full-year forecast and commissions. A set of close checks ties everything back to a double-entry general ledger. Then a driver-based **FY2027 operating plan in Excel** turns those lessons into next year's numbers, with Base, Downside and Upside scenarios and a monthly **three-statement model**: P&L, balance sheet and cash flow, opening from the general ledger.
 
 The company, **Fieldstone Software**, is made up. Public companies don't publish their general ledger, CRM, headcount or budget, and those are exactly what FP&A works with day to day. So the data is simulated from one causal chain, and the numbers reconcile the way a real company's books do (see [How the data is built](#how-the-data-is-built)).
 
@@ -67,7 +67,7 @@ How the November and December forecast is built ([`10_forecast.sql`](sql/10_fore
 
 ![FY2027 plan dashboard](docs/screenshots/excel_dashboard.png)
 
-[`excel/Fieldstone_FY2027_Plan.xlsx`](excel/Fieldstone_FY2027_Plan.xlsx) starts where the FY2026 latest estimate ends and builds the five recommendations into next year. Every number is a live formula, and 28 checks tie it back to the SQL outputs.
+[`excel/Fieldstone_FY2027_Plan.xlsx`](excel/Fieldstone_FY2027_Plan.xlsx) starts where the FY2026 latest estimate ends and builds the five recommendations into next year. Every number is a live formula, and 38 checks tie it back to the SQL outputs and the general ledger.
 
 | | FY2026 latest estimate | FY2027 plan (Base) | Change |
 |---|---|---|---|
@@ -76,14 +76,19 @@ How the November and December forecast is built ([`10_forecast.sql`](sql/10_fore
 | Revenue | $44.4M | $61.2M | +38% |
 | Operating income | -$5.4M | -$7.1M | margin -12.1% to -11.6% |
 | Headcount (December) | 219 | 309 | +90 |
-| Free cash flow (approx.) | -$2.9M | +$0.2M | +$3.1M |
+| Free cash flow | -$1.5M | +$0.4M | +$1.9M |
+| Deferred revenue (December) | $20.6M | $30.0M | +$9.4M |
+| Ending cash (December) | $59.9M | $60.3M | +$0.4M |
 
 - **Bookings grow because the 2026 hires are now fully ramped.** The plan has 423 ramped AE-months, against 258 in the first ten months of 2026. Even the Downside, with Enterprise back at 50% of quota, books $17.3M.
 - **Capacity is planned on realistic start dates.** Each of the eight 2027 hires starts 3 months after its planned date, the delay seen in 2026, so requisitions are planned a quarter early.
 - **Enterprise is planned as a range.** Base assumes 84% of quota (the 2022 to 2026 average), Downside 50%, Upside 100%. Enterprise bookings range from $4.6M to $9.5M, and December ARR from $67.3M to $73.8M.
 - **Churn rates exclude the one-off.** Removing the Halvorsen churn cuts Enterprise's monthly churn rate from 0.80% to 0.38%. The January 2025 price increase falls outside the trailing window, so there was nothing to strip on expansion.
 - **Marketing shifts toward Partner.** Moving 15% of the Inbound programs budget to Partner moves about $1.1M of bookings to Partner. That costs about $0.16M more in referral fees and keeps an estimated $0.2M more ARR a year later (Partner customers keep 112% of revenue, Inbound 92%).
-- **The 2026 cost savings aren't banked.** Headcount returns to the company's planning ratios (R&D 63 to 96 people), so the operating loss grows to $7.1M while the margin improves slightly. Annual contracts are billed up front, so cash flow is about breakeven.
+- **The 2026 cost savings aren't banked.** Headcount returns to the company's planning ratios (R&D 63 to 96 people), so the operating loss grows to $7.1M while the margin improves slightly.
+- **Cash beats operating income, and the balance sheet shows why.** The plan loses $7.1M but generates $0.4M of free cash flow. Mid-Market and Enterprise contracts are billed 12 months up front, so deferred revenue grows $9.4M (to $30.0M), while growing receivables absorb $2.7M.
+- **Cash is seasonal even though the P&L isn't.** October is the largest renewal month (16% of annual-contract ARR). Those renewals are billed in October and mostly collected in November, so October free cash flow is -$2.1M, November +$1.6M, and cash bottoms at $58.4M in October.
+- **Hiring late helps the P&L, not cash.** Each month an AE hire starts late saves $19K of operating income but costs $47K of bookings and $44K of December ARR, and leaves free cash flow unchanged: the annual contracts that rep would have signed are billed up front and pay for the salary. Another reason to fix recruiting first (recommendation 2).
 
 ![Scenario comparison](docs/screenshots/excel_scenarios.png)
 
@@ -96,9 +101,21 @@ How the November and December forecast is built ([`10_forecast.sql`](sql/10_fore
 | New ARR booked | $17.3M | $20.7M | $22.6M |
 | Ending ARR (December) | $67.3M | $71.6M | $73.8M |
 | Operating income | -$7.3M | -$7.1M | -$7.3M |
-| Ending cash (approx.) | $57.0M | $58.6M | $59.1M |
+| Free cash flow | -$1.3M | +$0.4M | +$1.1M |
+| Ending cash (December) | $58.5M | $60.3M | $60.9M |
 
-Operating income barely moves across scenarios because headcount follows ARR: when bookings fall, hiring slows with them. The scenarios differ in ARR and cash, which is where the plan's risk sits.
+Operating income barely moves across scenarios because headcount follows ARR: when bookings fall, hiring slows with them. The scenarios differ in ARR and cash, which is where the plan's risk sits: the $2.4M cash swing from Downside to Upside comes from billings, not costs.
+
+**How the balance sheet is built.** It opens on the October 2026 ledger, rolled forward to December with the 10+2 forecast, and every working-capital line follows a rule that reproduces the ledger:
+
+| Account | Rule | October 2026: rebuilt vs ledger |
+|---|---|---|
+| Deferred revenue | 562 annual contracts by renewal month: ARR x months of service prepaid / 12 | within $0.80 (customer MRR is stored to the cent; the calendar is calibrated to the cent) |
+| Accounts receivable | Annual invoices collected 70% next month, 25% the month after, 5% the third; SMB by card in the month | exact |
+| Accounts payable | Vendor costs paid the following month | within $0.02 |
+| Accrued commissions | Commissions paid the following month | within $0.01 |
+
+Payroll is paid in the month. Prepaid expenses, fixed assets, debt and interest aren't in Fieldstone's ledger, so they aren't in the plan either: net income equals operating income, and free cash flow equals operating cash flow. The balance sheet balances every month, and the cash flow statement (indirect method) lands on the same cash as receipts minus payments (direct method).
 
 ### Growth and retention
 
@@ -178,17 +195,20 @@ One workbook, one Assumptions tab, monthly columns January to December 2027 plus
 
 | Tab | What it does |
 |---|---|
-| Dashboard | FY2027 plan vs FY2026 latest estimate, five sentences on what the plan shows (written by formulas, so they update), four charts |
-| Scenarios | The scenario switch, four levers, and a live What-If Data Table comparing all three scenarios |
+| Dashboard | FY2027 plan vs FY2026 latest estimate, six sentences on what the plan shows (written by formulas, so they update), five charts |
+| Scenarios | The scenario switch, four levers, a live What-If Data Table comparing all three scenarios, and a second one for the cost of hiring delay (0 to 3 months) |
 | Assumptions | Quotas, ramp, attainment, retention rates with one-offs removed, cost drivers, headcount ratios, the 2027 AE hiring plan |
-| Starting Point | Where FY2026 lands: December 2026 ARR, headcount and salaries, the AE roster, cost run rates, history used to set the assumptions |
+| Starting Point | Where FY2026 lands: December 2026 ARR, headcount and salaries, the AE roster, cost run rates, history used to set the assumptions, and the opening balance sheet (the October 2026 ledger rolled forward to December) |
 | Sales Capacity | Every AE's ramp month by month (`INDEX` on months since start), ramped quota, attainment and seasonality to bookings by segment |
 | ARR | Waterfall by segment: deals start the month after they close, expansion and churn at normalized rates, revenue = one month of ARR |
 | Headcount | Roles follow the company's ARR planning ratios and are filled at half the gap a month; sales support scales with AEs |
 | P&L | 28 account lines by department (headcount x loaded salary, per-head costs, hosting, programs, commissions, partner fees) and the functional P&L |
 | Commissions | Base rate on every booking plus a 1.5x accelerator above quarterly quota, with a floor from actual payouts because reps beat their own quotas even when the team misses |
-| Metrics | ARR growth, NRR, GRR, gross margin, CAC payback, magic number, Rule of 40, burn multiple, approximate cash |
-| Checks | 28 tie-outs: waterfalls bridge, the plan starts at the FY2026 forecast, the P&L sums, drivers reproduce the December 2026 run rate, scenarios recompute. All OK |
+| Billings | Annual contracts by renewal month: renewals, new contracts and co-termed expansion billed, deferred revenue, collections and receivables |
+| Balance Sheet | Cash, receivables, payables, accrued commissions, deferred revenue, paid-in capital and retained earnings, every month |
+| Cash Flow | Indirect cash flow statement, proved by cash received and paid (direct method), and a bridge from operating income to free cash flow |
+| Metrics | ARR growth, NRR, GRR, gross margin, CAC payback, magic number, Rule of 40, burn multiple, cash and deferred revenue |
+| Checks | 38 tie-outs: waterfalls bridge, the plan starts at the FY2026 forecast, the P&L sums, drivers reproduce the December 2026 run rate, the October 2026 rebuild matches the ledger, deferred revenue rolls forward, the balance sheet balances, indirect cash flow = direct, scenarios recompute. All OK |
 
 [`excel/build_plan.py`](excel/build_plan.py) writes the layout, the starting values and the formulas, so the plan can be refreshed after a rebuild of the data. Excel computes every number.
 
