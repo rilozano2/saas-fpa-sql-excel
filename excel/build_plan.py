@@ -1669,8 +1669,10 @@ def main():
           Reference(ws, min_col=13, min_row=6, max_row=11), f"A{dash['bul_end'] + 1}")
     chart("cat", "Scenarios: ending ARR and operating income ($M)", Reference(ws, min_col=14, max_col=15, min_row=36, max_row=39),
           Reference(ws, min_col=13, min_row=37, max_row=39), f"F{dash['bul_end'] + 1}")
-    chart("date", "Free cash flow by month, 2027 ($M): October renewals are billed up front", Reference(ws, min_col=14, max_col=14, min_row=42, max_row=54),
+    fcf_ch = chart("date", "Free cash flow by month, 2027 ($M): October renewals are billed up front", Reference(ws, min_col=14, max_col=14, min_row=42, max_row=54),
           Reference(ws, min_col=13, min_row=43, max_row=54), f"A{dash['bul_end'] + 17}")
+    fcf_ch.legend = None      # one series: Excel would otherwise list every month as a legend entry
+    fcf_ch.y_axis.majorUnit = 1   # whole-$M steps, so the axis labels don't repeat
 
     # ================================================================ Checks
     ws = W["Checks"]
@@ -1746,7 +1748,8 @@ def main():
         ("Commission quarterly summary = monthly detail", "=" + "+".join(f"ABS(Commissions!H{cm['q'][s]['tot']}-Commissions!{FY}{cm[s]['tot']})" for s in SEGS), 0.01, ""),
         ("Headcount: departments add up to the total", f"=Headcount!{FY}{hc['total']}-SUM(Headcount!{FY}{hc['dept']['Sales']}:{FY}{hc['dept']['G&A']})", 0, ""),
         ("Starting headcount = October 2026 actual by department", "=" + "+".join(f"ABS(Headcount!C{hc['dept'][d_]}-{SP}!C{sp['hc_dept'][d_]})" for d_ in depts), 0, "Role counts from employees.csv tie to headcount_monthly.csv"),
-        ("AE roster = 33 AEs on staff in January (from sales_reps.csv)", f"={SC}!{FIRST}{sc['aes_tot']}-COUNTA({SP}!A{sp['roster0']}:A{sp['roster1']})", 0, ""),
+        ("AE roster = 33 AEs on staff in January (from sales_reps.csv; 2027 hires starting in January excluded)",
+         f"={SC}!{FIRST}{sc['aes_tot']}-COUNTIF({SC}!$C${sc['exist1'] + 1}:$C${sc['r1']},\"<=\"&{SC}!{FIRST}$4)-COUNTA({SP}!A{sp['roster0']}:A{sp['roster1']})", 0, ""),
         ("Drivers reproduce the December 2026 payroll run rate (before the merit raise)",
          f"=SUMPRODUCT({SP}!C{sp['role']['AE SMB']}:C{sp['role']['G&A Staff']},{SP}!D{sp['role']['AE SMB']}:D{sp['role']['G&A Staff']})/12*(1+Payroll_Load)-SUMPRODUCT(({SP}!A{sp['fc0']}:A{sp['fc1']}=5100)+({SP}!A{sp['fc0']}:A{sp['fc1']}=6000)+({SP}!A{sp['fc0']}:A{sp['fc1']}=6010),{SP}!E{sp['fc0']}:E{sp['fc1']})",
          5, "Headcount x salary x (1 + 23% load) = the ledger's payroll in fc_pnl.csv"),
